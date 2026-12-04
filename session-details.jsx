@@ -43,7 +43,7 @@ function Timer({row}) {
   return <span className="t3s-time" title={info.join("\n") || undefined}>{time || fallback}</span>;
 }
 
-function TaskRow({row, threadRef, providers, displayTitle = row.title, subtitle, roleLabel}) {
+function TaskRow({row, threadRef, providers, displayTitle = row.title, subtitle, roleLabel, isSubagent = false}) {
   const navigate = Zo();
   const bind = $b();
   const remote = uw(threadRef, row.remote, row.title);
@@ -59,7 +59,7 @@ function TaskRow({row, threadRef, providers, displayTitle = row.title, subtitle,
   const info = [displayTitle, details, state].filter(Boolean).join("\n");
   const content = <>{badge}<span className="t3s-task-text"><span className="t3s-name">{displayTitle}</span>
     {details && <span className="t3s-subtitle">{details}</span>}</span>{row.waitLabel && row.waitLabel !== displayTitle && <small>{row.waitLabel}</small>}<Timer row={row}/></>;
-  const props = {className:"t3s-row", title:info, "data-phase":row.phase, "data-provider":driver ?? "", "aria-label":accessible};
+  const props = {className:isSubagent ? "t3s-row t3s-agent-row" : "t3s-row", title:info, "data-phase":row.phase, "data-provider":driver ?? "", "aria-label":accessible};
   if (!remote && !row.local) return <div {...props}>{content}</div>;
   const open = remote ? remote.open : intent => Cp({
     threadRef: Ur(threadRef.environmentId, row.local), panelRef: threadRef, intent,
@@ -87,7 +87,7 @@ function AgentRow({row, threadRef, providers}) {
   const sameProvider = !row.providerId || row.providerId === source;
   const resolved = sameProvider && selection ? {...row, providerId:row.providerId ?? source,
     model:row.model || selection.model, driver:row.driver ?? selection.driver} : row;
-  return <TaskRow row={resolved} threadRef={threadRef} providers={providers} displayTitle={title}
+  return <TaskRow isSubagent row={resolved} threadRef={threadRef} providers={providers} displayTitle={title}
     roleLabel={row.local || row.remote ? "子线程" : "子智能体"} subtitle={activity && activity !== title ? activity : undefined}/>;
 }
 
@@ -164,8 +164,9 @@ function Summary({host, cwd, more}) {
     [main, current?.messages, recent, cwd, cwdOfChild]);
   const workingAgents = active.concat(background.filter(r => r.kind === "subagent"));
   const processes = background.filter(r => r.kind !== "subagent");
-  const currentRole = current?.thread.lineage?.relationshipToParent === "subagent" ? "当前子线程" : "主线程";
-  const row = r => <TaskRow key={r.key} row={r} threadRef={ref} providers={providers} roleLabel={r === main ? currentRole : undefined}
+  const currentIsChild = current?.thread.lineage?.relationshipToParent === "subagent";
+  const currentRole = currentIsChild ? "当前子线程" : "主线程";
+  const row = r => <TaskRow key={r.key} row={r} threadRef={ref} providers={providers} isSubagent={r === main && currentIsChild} roleLabel={r === main ? currentRole : undefined}
     subtitle={r.previous ? "上一步 · " + r.previous : undefined}/>;
   const working = workingAgents.length > 0 || processes.length > 0;
   if (!working && !files.length && !recent && !stopped) {

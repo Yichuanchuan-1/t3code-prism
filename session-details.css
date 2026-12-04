@@ -53,6 +53,8 @@
 }
 .t3s-time,.t3s-row small { flex:none; white-space:nowrap; font-size:.73rem; }
 .t3s-time { font-variant-numeric:tabular-nums; }
+.t3s-agent-row .t3s-name { font-size:.75rem; line-height:1.4; }
+.t3s-agent-row .t3s-subtitle,.t3s-agent-row .t3s-time,.t3s-agent-row small { font-size:.6875rem; }
 .t3s-tools,.t3s-back,.t3s-expand {
   font:inherit; color:var(--muted-foreground); background:transparent; border:0; border-radius:.4rem;
 }
