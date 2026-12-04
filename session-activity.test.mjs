@@ -1,11 +1,91 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {collectAgents, collectResults, duration, latestWork, recentWindow, visibleWork} from "./session-activity.mjs";
+import {backgroundWork} from "./session-work.mjs";
 
 const now = 1_800_000_000_000;
 const run = (id, status, start) => ({id, status, ordinal:start, startedAt:start, requestedAt:start});
 const agent = (id, phase, end) => ({key:id, runId:"last", phase, started:now-20_000, finished:end});
 const file = path => ({name:path.split("/").at(-1), path});
+
+test("restart and ordinary startup switch to real work as provider events arrive", () => {
+  const old = {...run("old","cancelled",now-720_000),completedAt:now-13_000};
+  const resumed = {...run("retry","running",now-12_000),restartContinuationOfRunId:"old",workStartedAt:old.startedAt,userMessageId:"wake"};
+  const probe = {thread:{id:"thread",title:"User request used as thread name"},runs:[old,resumed],messages:[
+    {id:"wake",role:"user",text:"Continue where you left off. Your last turn was cut short.",notification:{source:{kind:"system"}}}],
+    turnItems:[{runId:"old",type:"command_execution",status:"running",input:"old-task"}]};
+  assert.equal(latestWork(probe,null).title,"已续跑，等待模型上报活动");
+  assert.equal(duration(latestWork(probe,null),now),"12 分 0 秒");
+  const event = (type,status,extra) => ({id:type,runId:"retry",type,status,...extra});
+  const plan=event("todo_list","running",{steps:[{status:"pending",text:"Next step"},{status:"running",text:"Validate report"}]});
+  const thought=event("reasoning","running",{text:"private reasoning",startedAt:now-5000});
+  const command=event("command_execution","running",{startedAt:now-2250,title:"Ran command",input:"python verify.py --private-argument"});
+  probe.turnItems.push(thought); assert.equal(latestWork(probe,null).title,"正在分析");
+  probe.turnItems.push(plan); assert.equal(latestWork(probe,null).title,"Validate report");
+  probe.turnItems.push(command); const operation=latestWork(probe,null);
+  assert.equal(operation.title,"运行 verify.py"); assert.equal(duration(operation,now),"2 秒");
+  command.status="completed"; command.completedAt=now; assert.equal(latestWork(probe,null).title,"Validate report");
+  plan.steps[1].status="completed";thought.status="completed";
+  assert.equal(latestWork(probe,null).previous,"运行 verify.py");
+  probe.turnItems.push(event("assistant_message","running",{text:"draft text",startedAt:now}));
+  assert.equal(latestWork(probe,null).title,"正在生成回复");
+  const approval={activeRunId:"retry",hasPendingApprovals:true,pendingRuntimeRequest:{kind:"command",blocking:true}};
+  assert.equal(latestWork(probe,null,approval).title,"等待审批");
+  resumed.status="completed";resumed.completedAt=now;
+  assert.equal(latestWork(probe,null).title,"运行 verify.py");
+});
+
+test("file and tool operations use structured targets and ignore non-executions", () => {
+  const runInfo=run("r","running",now-6000);
+  const p={thread:{id:"p",title:"Prompt"},runs:[runInfo],messages:[],turnItems:[
+    {runId:"r",id:"read",type:"dynamic_tool",status:"running",toolName:"Read",input:{Path:"/C:/Demo/notes.md"},startedAt:now-2000},
+    {runId:"r",id:"declined",type:"command_execution",status:"running",toolNonExecutionKind:"declined",input:"ignored"}]};
+  assert.equal(latestWork(p,null).title,"读取 notes.md");
+  p.turnItems.push({runId:"r",id:"edit",type:"file_change",status:"running",fileName:"D:\\Demo\\result.md"});
+  assert.equal(latestWork(p,null).title,"修改 result.md");
+  p.turnItems.push({runId:"r",id:"send",type:"dynamic_tool",status:"running",toolName:"t3-code.t3_thread_send",input:{message:"Private directive"}});
+  assert.equal(latestWork(p,null).title,"向线程发送消息");
+});
+
+test("command rows name the invoked operation inside a shell without reading quoted prose as commands", () => {
+  const title=(input, label="Ran command")=>latestWork({thread:{id:"example"},runs:[run("r","running",now)],
+    turnItems:[{runId:"r",type:"command_execution",status:"running",input,title:label}]},null).title;
+  assert.equal(title("Set-Location 'D:\\Work; Area'; python -u verify.py --quiet"),"运行 verify.py");
+  assert.equal(title("\"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -Command \"Get-Content -LiteralPath 'D:\\Test\\result.log'\""),"读取 result.log");
+  assert.equal(title("$root='D:\\Temp'; Get-ChildItem -LiteralPath $root"),"列出目录内容");
+  assert.equal(title("Write-Output 'info; python hidden.py'"),"运行 Write-Output");
+  assert.equal(title("python -c \"print('not-a-script.py')\""),"运行 python");
+  assert.equal(title(null,"检查构建结果"),"检查构建结果");
+});
+
+test("a reused child keeps its latest assignment and its previous completed job", () => {
+  const make=(id,title,status,start,end)=>({id,threadId:"parent",childThreadId:"one",providerInstanceId:"codex",driver:"codex",
+    kind:"subagent",runId:id+"-run",title,prompt:"Private assignment prompt",status,startedAt:start,updatedAt:end??start,completedAt:end});
+  const old=make("first","First job","completed",now-140000,now-90000);
+  const newer=make("second","Second job","running",now-5000,null);
+  for(const records of [[old,newer],[newer,old]]){
+    const rows=collectAgents({threadId:"parent",records,normalized:records,summaries:[
+      {id:"one",activityRunStatus:"running",latestRunRequestedAt:now-5100,activityRunStartedAt:now-4900,title:"Private thread title"}]});
+    const {active,recent}=visibleWork(rows,null,now);
+    assert.deepEqual(active.map(r=>r.title),["Second job"]);
+    assert.equal(recent.title,"First job");
+  }
+  const unnamed={...newer,title:null};
+  const [child]=collectAgents({threadId:"parent",records:[unnamed],normalized:[{...unnamed,title:unnamed.prompt}],summaries:[{id:"one",title:"Private thread title"}]});
+  assert.equal(child.title,"子智能体");
+});
+
+test("a provider background process survives the foreground turn and known tasks are not duplicated", () => {
+  const main={itemId:"fg",providerId:"codex"};
+  const wait={kind:"subagent",taskId:"worker",childThreadId:"child",description:"Private delegation prompt"};
+  const tasks=[{kind:"command",taskId:"bg",command:"git status",itemId:"background-event"},
+    {kind:"command",taskId:"fg",command:"npm test"},wait,{kind:"command",taskId:"bg"}];
+  const item={id:"background-event",status:"running",type:"command_execution",input:"git status",startedAt:now-7000};
+  const rows=backgroundWork(tasks,main,[{local:"child",phase:"running"}],[item]);
+  assert.deepEqual(rows.map(r=>r.title),["运行 git status"]);
+  assert.equal(duration(rows[0],now),"7 秒");
+  assert.deepEqual(backgroundWork([wait],main,[{local:"child",phase:"completed"}]).map(r=>r.title),["子智能体"]);
+});
 
 test("an active parent wins over a queued follow-up, then a settled native run supplies its artifacts", () => {
   const older=run("old","completed",now-120_000), active=run("last","running",now-20_000);
@@ -30,7 +110,7 @@ test("a previous child run cannot replace a live delegation's provider, title or
   assert.equal(duration(projection[0],now),"50 秒");
 });
 
-test("keeps the newest successful child in its settled parent and ages it out of running work", () => {
+test("retains just the last successful child when the parent resumes later", () => {
   const rows=[agent("a","running"),agent("b","waiting"),agent("old","completed",now-9000),
     agent("new","completed",now-2000),agent("failure","failed",now-1000)];
   const main={...agent("parent","completed",now-100),requested:now-30_000};
@@ -38,14 +118,14 @@ test("keeps the newest successful child in its settled parent and ages it out of
   assert.equal(visibleWork(rows,main,now).recent.key,"new");
   assert.equal(visibleWork([],main,now).recent.key,"parent");
   assert.equal(visibleWork(rows,main,now+recentWindow).recent.key,"new");
-  assert.equal(visibleWork(rows,{...main,phase:"running"},now+recentWindow).recent,undefined);
+  assert.equal(visibleWork(rows,{...main,phase:"running"},now+recentWindow).recent.key,"new");
 });
 
-test("an ordinary user request has its own title and no delivery references", () => {
+test("a new turn with only a user message reports the run stage", () => {
   const main=latestWork({thread:{id:"parent",title:"Project"},runs:[{...run("r","running",now),userMessageId:"m"}],
     turnItems:[{runId:"r",type:"user_message",messageId:"m",text:"Build a preview"}],
     messages:[{id:"m",text:"Build a preview"}]},null);
-  assert.equal(main.title,"Build a preview");
+  assert.equal(main.title,"等待模型上报活动");
   assert.deepEqual(main.deliveredTasks,[]);
 });
 
@@ -56,9 +136,9 @@ test("a completion delivery in a separate parent run preserves the actual child,
     messages:[{id:"request",text:"Check the release notes"},{id:"delivery",text:deliveryText,delegatedCompletion:{parentRunId:"origin",taskIds:["agent-a"]}}],
     turnItems:[{runId:"wake",type:"user_message",messageId:"delivery",text:deliveryText}]};
   const main=latestWork(state,null);
-  assert.equal(main.title,"Check the release notes");
+  assert.equal(main.title,"本轮运行完成");
   const raw={id:"agent-a",threadId:"parent",runId:"origin",childThreadId:"child",driver:"codex",providerInstanceId:"codex",
-    title:deliveryText,prompt:"Check the citations",status:"completed",startedAt:now-29_000,completedAt:now-9_000,updatedAt:now-9_000,result:"result.md"};
+    title:"Review the citations",prompt:"Check the citations",status:"completed",startedAt:now-29_000,completedAt:now-9_000,updatedAt:now-9_000,result:"result.md"};
   const [child]=collectAgents({threadId:"parent",records:[raw],normalized:[raw],summaries:[{id:"child",title:"Review the citations"}]});
   assert.equal(child.title,"Review the citations");
   const working={...agent("sibling","running"),runId:"origin",title:"Prepare figures"};

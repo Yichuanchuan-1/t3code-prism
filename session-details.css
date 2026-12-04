@@ -42,6 +42,11 @@
 }
 .t3s-row > svg { flex:none; color:var(--muted-foreground); }
 .t3s-name { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.t3s-task-text { flex:1; min-width:0; }
+.t3s-subtitle {
+  display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  margin-top:.12rem; color:var(--muted-foreground); font-size:.73rem;
+}
 .t3s-row[data-phase] .t3s-name {
   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
   white-space:normal; overflow-wrap:anywhere;
