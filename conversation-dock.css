@@ -1,0 +1,53 @@
+/* A still optical base is available during startup and when the OS requests reduced motion. */
+html[data-theme-id="prism-glass"] {--t3p-dock-spectrum:url("__LIGHT_FRAME__")}
+html.dark[data-theme-id="prism-glass"] {--t3p-dock-spectrum:url("__DARK_FRAME__")}
+html[data-theme-id="prism-glass"] [data-chat-column] [data-workspace-area="conversation"] {
+  background-image:none!important;
+}
+html[data-theme-id="prism-glass"]:not(.dark) [data-chat-column] [data-workspace-area="conversation"] {
+  background-color:#f4f7fb;
+}
+html[data-theme-id="prism-glass"] [data-chat-composer-stack] .relative:has(> [data-slot="composer-shell"]) {
+  --dock-side:clamp(36px,8vw,120px);
+  --dock-foot:16px;
+}
+html[data-theme-id="prism-glass"] [data-chat-composer-stack] .relative:has(> [data-slot="composer-shell"])::before,
+html[data-theme-id="prism-glass"] .t3p-dock-flow {
+  display:block;position:absolute;pointer-events:none;overflow:hidden;
+  inset-inline:calc(0px - var(--dock-side));bottom:calc(0px - var(--dock-foot));
+  height:min(98px,calc(100% + var(--dock-foot) - 4px));
+  /* Light may reach both flanks and the foot, never the text or the editor interior. */
+  --edge:calc(100% - var(--dock-foot));--right:calc(100% - var(--dock-side));
+  clip-path:polygon(0 0,var(--dock-side) 0,var(--dock-side) calc(var(--edge) - 12px),
+    calc(var(--dock-side) + 1px) calc(var(--edge) - 7px),calc(var(--dock-side) + 3.5px) calc(var(--edge) - 3.5px),
+    calc(var(--dock-side) + 7px) calc(var(--edge) - 1px),calc(var(--dock-side) + 12px) var(--edge),
+    calc(var(--right) - 12px) var(--edge),calc(var(--right) - 7px) calc(var(--edge) - 1px),
+    calc(var(--right) - 3.5px) calc(var(--edge) - 3.5px),calc(var(--right) - 1px) calc(var(--edge) - 7px),
+    var(--right) calc(var(--edge) - 12px),var(--right) 0,100% 0,100% 100%,0 100%);
+  mask-image:linear-gradient(0deg,transparent,black 14%,black 65%,transparent),
+    linear-gradient(90deg,transparent,black var(--dock-side),black calc(100% - var(--dock-side)),transparent);
+  mask-composite:intersect;
+}
+html[data-theme-id="prism-glass"] [data-chat-composer-stack] .relative:has(> [data-slot="composer-shell"])::before {
+  content:"";background:var(--t3p-dock-spectrum) center/100% 100% no-repeat;opacity:.27;
+}
+.t3p-dock-flow {opacity:.84;contain:strict}
+html.dark .t3p-dock-flow {opacity:.78}
+.t3p-dock-tint,.t3p-dock-tint::before,.t3p-dock-tint canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.t3p-dock-tint {transform:scaleX(1.18);will-change:transform,filter}
+.t3p-dock-tint::before {
+  content:"";background:radial-gradient(ellipse 40% 84% at 70% 112%,#8d74ed9e,transparent),
+    radial-gradient(ellipse 36% 82% at 16% 106%,#55c8e5ad,transparent),var(--t3p-dock-spectrum) center/100% 100%;
+  transition:opacity .8s ease;opacity:.93;
+}
+.t3p-dock-tint canvas {display:block;opacity:0;transition:opacity .8s ease}
+.t3p-dock-flow[data-painted] .t3p-dock-tint::before {opacity:.32}
+.t3p-dock-flow[data-painted] canvas {opacity:.96}
+@media(prefers-reduced-motion:reduce) {
+  html[data-theme-id="prism-glass"] .t3p-dock-flow {display:none}
+  html[data-theme-id="prism-glass"] [data-chat-composer-stack] .relative:has(> [data-slot="composer-shell"])::before {opacity:.67}
+}
+@media(forced-colors:active) {
+  html[data-theme-id="prism-glass"] .t3p-dock-flow {display:none}
+  html[data-theme-id="prism-glass"] [data-chat-composer-stack] .relative:has(> [data-slot="composer-shell"])::before {content:none}
+}

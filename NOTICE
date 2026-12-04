@@ -1,0 +1,18 @@
+T3 Code Prism — Prism Glass integration for T3 Code Desktop
+Distribution updated 2026-12-04.
+
+Optical rendering, pixel mascots, effort controls and usage display components
+derive from Obsidian Prism v1.0.8 by RMvdesi, revision
+c9a3c0f3c5100a48d29663c5f6186a21b23100be.
+Upstream source: https://github.com/RMvdesi/obsidian-prism
+
+The December 2026 T3 adaptation connects these components to T3's native
+composer, thread navigation, model capabilities and usage sources. Modified
+upstream-derived components include the pane-local ripple host, composer rim,
+conversation aura, scoped Home Studio CSS and stepped effort control. The
+dock images are local renderer assets. Project grouping, session activity,
+project-level token queries and desktop packaging are T3 integration work.
+
+The full original notice is in vendor/NOTICE. Contributor credits and
+third-party license texts are in vendor/THIRD_PARTY_NOTICES.md. This
+community distribution is licensed under GPL-3.0-only; see LICENSE.

@@ -1,0 +1,16 @@
+{
+  "name": "t3code-prism",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Prism Glass UI integration for T3 Code desktop",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "test": "node --test quotas.test.mjs session-activity.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

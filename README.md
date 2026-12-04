@@ -1,0 +1,49 @@
+# T3 Code Prism
+
+Prism Glass 是针对 **Windows x64 版 T3 Code Desktop 0.1.13** 的社区界面扩展。它把 Obsidian Prism 的光场、像素角色和分档动效接入 T3 的项目、会话和模型选择器。可以在 T3 的外观设置中切换主题。
+
+## 使用体验
+
+- **项目和对话。** 侧栏按项目组织对话。新建或切换对话时，输入框周围的底光平滑过渡。像素角色会随输入和发送作出反应。
+- **会话详情。** 面板顶部显示项目名和整个项目的根目录。运行中的子智能体和最近完成的一项可以同时出现，每行显示接入图标、实际任务名和耗时。完成通知通过任务 ID 对回真实委派。结束的会话保留本轮最近完成的子任务及交付文件。
+- **Token 用量。** 新会话首页提供按项目和时间范围筛选的概览、模型统计和活动热力图。统计取自当前环境保存的 T3 会话与模型用量。服务器沿用 T3 的权限检查。
+- **模型与额度。** 模型选择器保留 T3 的搜索、收藏和快捷键。支持多档推理的模型可以用拖动、点击或方向键选择档位。右上角的周额度环按已配置的 Codex 和 Gemini 接入显示，两条 Gemini 接入分别有自己的圆环。详情显示各来源实际提供的用量窗口及重置时间。没有读数时显示破折号。
+
+## 构建与安装
+
+需要 Windows x64、Python 3.11 或更高版本、Node.js 20 或更高版本，以及本机的 T3 Code Desktop 0.1.13。扩展使用这个版本的前端和服务端入口。桌面端发行包可以从官方项目获取。[T3 Code 0.1.13](https://github.com/pingdotgg/t3code/releases/tag/v0.1.13)
+
+在本仓库目录打开 PowerShell。把下面的示例路径换成实际的 T3 安装目录，这个目录中应该能看到 `resources\server.asar`。
+
+```powershell
+$t3 = 'D:\Apps\T3 Code'
+npm.cmd ci
+npm.cmd test
+python build.py --base "$t3\resources\server.asar"
+```
+
+构建在本机生成 `build/server.prism.asar`。正常退出 T3 Code 后执行安装命令，再打开 T3，在外观设置中选择 **Prism Glass**。
+
+```powershell
+python install.py --app-dir "$t3"
+```
+
+安装器验证基线、构建产物和原件备份，再替换已退出的桌面端资源。原件备份与 `resources/server.asar` 同目录。主题默认写入 `%USERPROFILE%\.t3\userdata\themes`。自定义 T3 用户目录可通过 `--theme-dir` 指定实际的主题目录。
+
+## 恢复
+
+切回 T3 内置主题，正常退出桌面端，再在同一份仓库中运行下面的命令。保留本地 `build/manifest.json` 和安装器创建的原件备份，以便原样恢复。
+
+```powershell
+python install.py --app-dir "$t3" --restore
+```
+
+恢复操作会核对备份并还原桌面资源。主题 JSON 保留在主题目录中，可以从 T3 的外观设置管理。如果 T3 已自动更新，请使用与新版本匹配的适配包。
+
+## 数据来源
+
+项目统计只读取当前环境中有权访问的会话和按日汇总。Token 总量采用服务商报告的输入与输出，缓存读取包含在输入中。周额度依赖 T3 已配置的服务商和用量来源，安装主题不会为账号创建新的额度来源。仓库分发插件源码、主题、资源和测试，T3 的桌面资源在使用者本机生成。
+
+## 署名与许可
+
+本项目基于 **Obsidian Prism**，原作者 **RMvdesi**，上游版本为 **v1.0.8**。T3 适配包含项目侧栏、会话详情、额度和用量桥接，以及对光场和输入框动效的宿主适配。代码按 **GPL-3.0-only** 分发。[上游固定版本](https://github.com/RMvdesi/obsidian-prism/tree/c9a3c0f3c5100a48d29663c5f6186a21b23100be) · [许可证](LICENSE) · [原作声明](vendor/NOTICE) · [第三方署名](vendor/THIRD_PARTY_NOTICES.md)

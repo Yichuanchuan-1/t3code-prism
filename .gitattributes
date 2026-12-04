@@ -1,0 +1,6 @@
+# Preserve byte-exact renderer and upstream inputs on Windows checkouts.
+* -text
+*.webp binary
+*.md text eol=lf
+*.py text eol=lf
+*.json text eol=lf
