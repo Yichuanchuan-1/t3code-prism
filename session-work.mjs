@@ -121,10 +121,12 @@ export function selectRunActivity(run, phase, items, shell) {
   if (phase !== "running" && phase !== "waiting") return {title:stateLabels[phase] || "等待运行状态"};
 
   const sameRun = run.id && (shell?.activeRunId ?? shell?.latestRunId) === run.id;
+  if (sameRun && shell.hasPendingApprovals) return {title:"等待审批"};
+  if (sameRun && shell.hasPendingUserInput) return {title:"等待用户输入"};
   const request = sameRun && shell.pendingRuntimeRequest;
   if (request && request.blocking !== false) {
     const title = request.kind === "user_input" ? "等待用户输入" : request.kind === "auth_refresh" ? "等待账号验证" : "等待处理运行请求";
-    return {title:shell.hasPendingApprovals ? "等待审批" : title};
+    return {title};
   }
   const openRequest = items.findLast(item => (executing(item) || item.status === "pending") &&
     !item.toolNonExecutionKind && ["approval_request","user_input_request"].includes(item.type));
@@ -159,9 +161,12 @@ export function backgroundWork(tasks, main, agents, items = []) {
     const fallback = {command:"执行后台命令", monitor:"后台监测", background_task:"后台任务"};
     const title = task.kind === "subagent" ? "子智能体" : (source && operation(source)) ||
       (task.command ? commandTitle(task.command) : firstLine(task.description)) || fallback[task.kind] || "后台任务";
+    const agentSource = source?.type === "subagent" ? source : undefined;
     rows.set(task.taskId, {key:"background/" + task.taskId, kind:task.kind, title,
       local:task.kind === "subagent" ? task.childThreadId : null,
-      providerId:task.providerInstanceId ?? main?.providerId, phase:"running", started:instant(source?.startedAt), finished:null});
+      providerId:task.providerInstanceId ?? task.modelSelection?.instanceId ?? (task.kind === "subagent" ? agentSource?.providerInstanceId : main?.providerId),
+      driver:task.driver ?? agentSource?.driver, model:task.modelSelection?.model ?? task.model ?? agentSource?.model,
+      phase:"running", started:instant(source?.startedAt), finished:null});
   }
   return [...rows.values()];
 }

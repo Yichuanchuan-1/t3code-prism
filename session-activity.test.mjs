@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {collectAgents, collectResults, duration, latestWork, recentWindow, visibleWork} from "./session-activity.mjs";
+import {agentModelName, collectAgents, collectResults, duration, latestWork, visibleWork} from "./session-activity.mjs";
 import {backgroundWork} from "./session-work.mjs";
 
 const now = 1_800_000_000_000;
+const oneHour = 60 * 60 * 1000;
 const run = (id, status, start) => ({id, status, ordinal:start, startedAt:start, requestedAt:start});
 const agent = (id, phase, end) => ({key:id, runId:"last", phase, started:now-20_000, finished:end});
 const file = path => ({name:path.split("/").at(-1), path});
@@ -75,6 +76,57 @@ test("a reused child keeps its latest assignment and its previous completed job"
   assert.equal(child.title,"子智能体");
 });
 
+test("a waiting Gemini main and its active GPT and Gemini children all keep their own identities", () => {
+  const mainRun={...run("live","running",now-15000),providerInstanceId:"google-2",
+    modelSelection:{instanceId:"google-2",model:"gemini-4-neon"}};
+  const main=latestWork({thread:{id:"root"},runs:[mainRun],messages:[],turnItems:[]},null,
+    {activeRunId:"live",blockedOnThreadWait:true});
+  const child=(id,driver,provider,model)=>({id,threadId:"root",childThreadId:id+"-thread",kind:"subagent",status:"running",
+    title:id,startedAt:now-2000,driver,providerInstanceId:provider,modelSelection:{instanceId:provider,model}});
+  const records=[child("review","codex","code","gpt-6.2-astra"),child("edit","antigravity","google-2","gemini-4-carbon")];
+  const agents=collectAgents({threadId:"root",records,normalized:records,summaries:[]});
+  const {active}=visibleWork(agents,main,now);
+  assert.deepEqual([main.title,main.phase],["等待子线程","waiting"]);
+  assert.deepEqual(active.map(row=>agentModelName(row)),["Gemini 4 Neon","Gemini 4 Carbon","GPT-6.2 Astra"]);
+  assert.equal(agentModelName(agents[0],{models:[{slug:"gpt-6.2-astra",name:"Astra 6.2"}]}),"GPT · Astra 6.2");
+  const unattributed=backgroundWork([{kind:"subagent",taskId:"remote"}],main,[])[0];
+  assert.equal(unattributed.providerId,undefined);
+  assert.equal(agentModelName(unattributed),"");
+});
+
+test("history includes confirmed native idle completions and one last completed assignment per reused thread", () => {
+  const record=(id,local,status,start,end,driver="codex")=>({id,childThreadId:local,threadId:"root",kind:"subagent",
+    driver,providerInstanceId:driver,status,startedAt:start,completedAt:end,updatedAt:end??start,title:id});
+  const records=[
+    record("older","reused","completed",now-11000,now-10000),record("latest","reused","completed",now-9000,now-8000),
+    record("again","reused","running",now-1000,null),record("native","native-chat","idle",now-7000,now-5000,"antigravity"),
+    record("idle-only","untimed","idle",now-5000,null),record("failure","failed-chat","failed",now-2000,now-1000),
+    record("interrupted","stopped","interrupted",now-3000,now-1600)];
+  const native={id:"native-chat",providerInstanceId:"antigravity",modelSelection:{instanceId:"antigravity",model:"gemini-4-neon"}};
+  for (const input of [records,records.toReversed()]) {
+    const entries=collectAgents({threadId:"root",records:input,normalized:input,summaries:[native]});
+    const {active,history}=visibleWork(entries,null,now+oneHour);
+    assert.deepEqual(active.map(row=>row.title),["again"]);
+    assert.deepEqual(history.map(row=>[row.local,row.title]),[["native-chat","native"],["reused","latest"]]);
+    assert.equal(agentModelName(history[0]),"Gemini 4 Neon");
+  }
+});
+
+test("early subagent events and nested threads join only their own conversation", () => {
+  const item={type:"subagent",id:"event",subagentId:"id",threadId:"root",childThreadId:"direct",title:"Inspect output",
+    status:"running",driver:"codex",providerInstanceId:"code",startedAt:now-4000};
+  const summary=(id,parent,extra={})=>({id,status:"running",activityRunStartedAt:now-2000,providerInstanceId:"google",
+    modelSelection:{instanceId:"google",model:"gemini-4-neon"},lineage:{parentThreadId:parent,relationshipToParent:"subagent",...extra}});
+  const summaries=[summary("nested","direct"),summary("side","direct",{sideChat:true}),summary("other","outside"),
+    summary("side-child","side")];
+  const args={threadId:"root",records:[],normalized:[],turnItems:[item,{...item,threadId:"other",subagentId:"foreign"}],summaries};
+  assert.deepEqual(visibleWork(collectAgents(args),null,now).active.map(r=>r.local),["direct","nested"]);
+  const canonical={...item,id:"id",kind:"subagent",title:"Verified assignment"};
+  const rows=collectAgents({...args,normalized:[canonical],records:[canonical]});
+  assert.equal(rows.length,2);
+  assert.equal(rows.find(r=>r.local==="direct").title,"Verified assignment");
+});
+
 test("a provider background process survives the foreground turn and known tasks are not duplicated", () => {
   const main={itemId:"fg",providerId:"codex"};
   const wait={kind:"subagent",taskId:"worker",childThreadId:"child",description:"Private delegation prompt"};
@@ -110,15 +162,15 @@ test("a previous child run cannot replace a live delegation's provider, title or
   assert.equal(duration(projection[0],now),"50 秒");
 });
 
-test("retains just the last successful child when the parent resumes later", () => {
+test("completed threads stay ordered and accessible when the parent resumes later", () => {
   const rows=[agent("a","running"),agent("b","waiting"),agent("old","completed",now-9000),
     agent("new","completed",now-2000),agent("failure","failed",now-1000)];
   const main={...agent("parent","completed",now-100),requested:now-30_000};
   assert.equal(visibleWork(rows,main,now).active.length,2);
   assert.equal(visibleWork(rows,main,now).recent.key,"new");
   assert.equal(visibleWork([],main,now).recent.key,"parent");
-  assert.equal(visibleWork(rows,main,now+recentWindow).recent.key,"new");
-  assert.equal(visibleWork(rows,{...main,phase:"running"},now+recentWindow).recent.key,"new");
+  assert.deepEqual(visibleWork(rows,main,now+oneHour).history.map(r=>r.key),["new","old"]);
+  assert.equal(visibleWork(rows,{...main,phase:"running"},now+oneHour).recent.key,"new");
 });
 
 test("a new turn with only a user message reports the run stage", () => {
@@ -146,7 +198,7 @@ test("a completion delivery in a separate parent run preserves the actual child,
   assert.deepEqual(active.map(r=>r.key),["sibling"]);
   assert.equal(recent.local,"child");
   assert.equal(duration(recent,now),"20 秒");
-  assert.equal(visibleWork([child],main,now+recentWindow+1).recent.local,"child");
+  assert.equal(visibleWork([child],main,now+oneHour).recent.local,"child");
   assert.deepEqual(collectResults(main,state.messages,recent,body=>[file(body)],file).map(f=>f.name),["result.md"]);
   assert.deepEqual(collectResults(main,state.messages,{...recent,agentId:"unrelated",runId:"elsewhere"},body=>[file(body)],file),[]);
 });

@@ -1,4 +1,4 @@
-import {collectAgents, collectResults, duration, isActive, latestWork, recentWindow, visibleWork} from "./session-activity.mjs";
+import {agentModelName, collectAgents, collectResults, duration, isActive, latestWork, visibleWork} from "./session-activity.mjs";
 import {backgroundWork} from "./session-work.mjs";
 
 const none = Object.freeze([]);
@@ -32,29 +32,34 @@ function watchClock(reader) {
 const readClock = () => clockTime;
 const still = () => 0;
 const noTick = () => () => {};
+const finishTime = new Intl.DateTimeFormat(undefined, {dateStyle:"medium",timeStyle:"short"});
 function Timer({row}) {
   const live = isActive(row.phase) && (row.activityStarted ?? row.started) != null;
   const now = Z.useSyncExternalStore(live ? watchClock : noTick, live ? readClock : still, still);
   const time = duration(row, now);
   const fallback = row.phase === "pending" ? labels.pending : "";
   const scope = row.activityStarted != null ? "操作耗时 " : row.runId && row.items ? "本轮耗时 " : "任务耗时 ";
-  return <span className="t3s-time" title={time ? scope + time : undefined}>{time || fallback}</span>;
+  const info = [time && scope + time, row.phase === "completed" && row.finished != null && "完成于 " + finishTime.format(row.finished)].filter(Boolean);
+  return <span className="t3s-time" title={info.join("\n") || undefined}>{time || fallback}</span>;
 }
 
-function TaskRow({row, threadRef, providers, displayTitle = row.title, subtitle}) {
+function TaskRow({row, threadRef, providers, displayTitle = row.title, subtitle, roleLabel}) {
   const navigate = Zo();
   const bind = $b();
   const remote = uw(threadRef, row.remote, row.title);
   const choices = providers.get(row.remote?.environmentId ?? threadRef.environmentId) ?? none;
   const provider = choices.find(p => p.instanceId === row.providerId);
   const entries = Z.useMemo(() => kn(choices), [choices]);
-  const badge = Z.createElement(pU, {driver: provider?.driver ?? row.driver, provider, providerEntries: entries, status: row.phase});
+  const matches = !provider && !row.driver && row.model ? choices.filter(p => p.models?.some(m => m.slug === row.model)) : none;
+  const driver = provider?.driver ?? row.driver ?? (matches.length && matches.every(p => p.driver === matches[0].driver) ? matches[0].driver : undefined);
+  const badge = Z.createElement(pU, {driver, provider, providerEntries: entries, status: row.phase});
   const state = row.waitLabel || labels[row.phase] || "";
-  const accessible = [displayTitle, subtitle, state].filter(Boolean).join(" · ");
-  const info = [displayTitle, subtitle, state].filter(Boolean).join("\n");
+  const details = [roleLabel && agentModelName(row, provider), roleLabel, subtitle].filter(Boolean).join(" · ");
+  const accessible = [displayTitle, details, state].filter(Boolean).join(" · ");
+  const info = [displayTitle, details, state].filter(Boolean).join("\n");
   const content = <>{badge}<span className="t3s-task-text"><span className="t3s-name">{displayTitle}</span>
-    {subtitle && <span className="t3s-subtitle">{subtitle}</span>}</span>{row.waitLabel && <small>{row.waitLabel}</small>}<Timer row={row}/></>;
-  const props = {className:"t3s-row", title:info, "data-phase":row.phase, "data-provider":provider?.driver ?? row.driver ?? "", "aria-label":accessible};
+    {details && <span className="t3s-subtitle">{details}</span>}</span>{row.waitLabel && row.waitLabel !== displayTitle && <small>{row.waitLabel}</small>}<Timer row={row}/></>;
+  const props = {className:"t3s-row", title:info, "data-phase":row.phase, "data-provider":driver ?? "", "aria-label":accessible};
   if (!remote && !row.local) return <div {...props}>{content}</div>;
   const open = remote ? remote.open : intent => Cp({
     threadRef: Ur(threadRef.environmentId, row.local), panelRef: threadRef, intent,
@@ -66,7 +71,7 @@ function TaskRow({row, threadRef, providers, displayTitle = row.title, subtitle}
 
 function AgentRow({row, threadRef, providers}) {
   const unnamed = row.title === "子智能体";
-  const inspect = row.local && (isActive(row.phase) || unnamed);
+  const inspect = row.local && (isActive(row.phase) || unnamed || !row.model);
   const childRef = Z.useMemo(() => inspect ? Ur(threadRef.environmentId, row.local) : null, [inspect, threadRef.environmentId, row.local]);
   const projection = gs(childRef)?.projection;
   const child = Z.useMemo(() => childRef && projection?.thread.id === row.local ? latestWork(projection, Rt(projection)) : null,
@@ -77,8 +82,25 @@ function AgentRow({row, threadRef, providers}) {
   const progress = isActive(row.phase) ? row.progress : "";
   const activity = matches && (child.activeTool || child.itemId) ? child.title : progress || (matches ? child.title : "");
   const title = unnamed && activity ? activity : row.title;
-  return <TaskRow row={row} threadRef={threadRef} providers={providers} displayTitle={title}
-    subtitle={activity && activity !== title ? activity : undefined}/>;
+  const selection = matches ? child : !child && projection?.thread.id === row.local ? projection.thread.modelSelection : null;
+  const source = selection?.providerId ?? selection?.instanceId;
+  const sameProvider = !row.providerId || row.providerId === source;
+  const resolved = sameProvider && selection ? {...row, providerId:row.providerId ?? source,
+    model:row.model || selection.model, driver:row.driver ?? selection.driver} : row;
+  return <TaskRow row={resolved} threadRef={threadRef} providers={providers} displayTitle={title}
+    roleLabel={row.local || row.remote ? "子线程" : "子智能体"} subtitle={activity && activity !== title ? activity : undefined}/>;
+}
+
+function CompletedAgents({rows, threadRef, providers, more}) {
+  const [expanded,setExpanded] = Z.useState(false);
+  const listId = Z.useId();
+  const allThreads = rows.every(row => row.local || row.remote);
+  return <section><Heading tools={more}>已完成的智能体</Heading>
+    <div id={listId} className="t3s-list">{(expanded ? rows : rows.slice(0,1)).map(row =>
+      <AgentRow key={row.key} row={row} threadRef={threadRef} providers={providers}/>)}</div>
+    {rows.length > 1 && <button type="button" className="t3s-expand" aria-expanded={expanded} aria-controls={listId}
+      onClick={() => setExpanded(value => !value)}>{expanded ? "收起历史" : "查看全部 " + rows.length + (allThreads ? " 个线程" : " 项")}</button>}
+  </section>;
 }
 
 function ResultRows({files, threadRef}) {
@@ -121,21 +143,15 @@ function Summary({host, cwd, more}) {
   const providers = av();
   const projects = Os();
   const raw = current?.subagents ?? none;
+  const items = current?.turnItems ?? none;
+  const normalized = Z.useMemo(() => br(raw), [raw]);
   const rows = Z.useMemo(() => collectAgents({threadId: host.threadId, records: raw,
-    normalized: br(raw), summaries:[...related, ...(all ?? none)], cleanTitle:xt}), [host.threadId,raw,related,all]);
+    normalized, turnItems:items, summaries:[...related, ...(all ?? none)], cleanTitle:xt}), [host.threadId,raw,normalized,items,related,all]);
   const shell = all?.find(thread => thread.id === host.threadId);
   const main = Z.useMemo(() => current ? latestWork(current, Rt(current), shell) : null, [current, shell]);
   const background = Z.useMemo(() => backgroundWork(shell?.pendingBackgroundTasks, main, rows, current?.turnItems),
     [shell?.pendingBackgroundTasks, main, rows, current?.turnItems]);
-  const [clock,setClock] = Z.useState(Date.now);
-  const now = Math.max(clock,Date.now());
-  const {active,recent,stopped} = visibleWork(rows,main,now);
-  const fresh = recent && now - recent.finished < recentWindow;
-  Z.useEffect(() => {
-    if (!fresh) return;
-    const timer = setTimeout(() => setClock(Date.now()), Math.max(1, recent.finished + recentWindow - Date.now()));
-    return () => clearTimeout(timer);
-  }, [fresh, recent?.key, recent?.finished]);
+  const {active,history,recent,stopped} = visibleWork(rows,main,Date.now());
   const childThread = recent?.local && (related.find(t => t.id === recent.local) ?? all?.find(t => t.id === recent.local));
   const cwdOfChild = childThread && (childThread.worktreePath ||
     projects.find(p => p.environmentId === host.environmentId && p.id === childThread.projectId)?.workspaceRoot);
@@ -146,27 +162,26 @@ function Summary({host, cwd, more}) {
       return base ? links : links.filter(f => /^(?:[a-z]:[\\/]|[\\/])/i.test(f.path));
     }, path => t3PrismResultFile(path,cwd)),
     [main, current?.messages, recent, cwd, cwdOfChild]);
-  const showMain = main && active.includes(main);
-  const workingAgents = active.filter(r => r !== main).concat(background.filter(r => r.kind === "subagent"));
+  const workingAgents = active.concat(background.filter(r => r.kind === "subagent"));
   const processes = background.filter(r => r.kind !== "subagent");
-  const agentRow = r => <AgentRow key={r.key} row={r} threadRef={ref} providers={providers}/>;
-  const row = r => <TaskRow key={r.key} row={r} threadRef={ref} providers={providers}
+  const currentRole = current?.thread.lineage?.relationshipToParent === "subagent" ? "当前子线程" : "主线程";
+  const row = r => <TaskRow key={r.key} row={r} threadRef={ref} providers={providers} roleLabel={r === main ? currentRole : undefined}
     subtitle={r.previous ? "上一步 · " + r.previous : undefined}/>;
-  const working = showMain || workingAgents.length > 0 || processes.length > 0;
+  const working = workingAgents.length > 0 || processes.length > 0;
   if (!working && !files.length && !recent && !stopped) {
     const empty = !host.isServerThread ? "开始对话后，可在这里查看任务进展。" :
       !current ? "正在读取会话…" : main?.phase === "completed" ? "本轮已完成，回复见对话。" : "暂无进行中的任务。";
     return <section><Heading tools={more}>会话详情</Heading><p className="t3s-empty">{empty}</p></section>;
   }
   return <>
-    {showMain && <section><Heading tools={more}>当前活动</Heading>{row(main)}</section>}
-    {workingAgents.length > 0 && <section><Heading tools={!showMain && more}>正在工作的子智能体
+    {workingAgents.length > 0 && <section><Heading tools={more}>进行中的智能体
       {workingAgents.length > 1 && <span className="t3s-count">{workingAgents.length}</span>}</Heading>
-      <div className="t3s-list">{workingAgents.map(agentRow)}</div></section>}
-    {processes.length > 0 && <section><Heading tools={!showMain && !workingAgents.length && more}>后台任务</Heading>
+      <div className="t3s-list">{workingAgents.map(r => r === main ? row(r) :
+        <AgentRow key={r.key} row={r} threadRef={ref} providers={providers}/>)}</div></section>}
+    {processes.length > 0 && <section><Heading tools={!workingAgents.length && more}>后台任务</Heading>
       <div className="t3s-list">{processes.map(row)}</div></section>}
-    {recent && <section><Heading tools={!working && more}>
-      {(fresh ? "刚完成的" : "最近完成的") + (recent === main ? "任务" : "子智能体")}</Heading>{recent === main ? row(recent) : agentRow(recent)}</section>}
+    {history.length > 0 && <CompletedAgents rows={history} threadRef={ref} providers={providers} more={!working && more}/>}
+    {recent && recent === main && <section><Heading tools={!working && more}>本轮已完成</Heading>{row(recent)}</section>}
     {files.length > 0 && <section><Heading tools={!working && !recent && more}>本轮产物</Heading>
       <ResultRows key={main.key} files={files} threadRef={ref}/></section>}
     {stopped && <section><Heading tools={!working && !files.length && !recent && more}>{labels[stopped.phase]}</Heading>{row(stopped)}</section>}
