@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
-from build import ROOT, SUPPORTED_BASES, filehash
+from build import ROOT, SUPPORTED_BASES, adapter_family, filehash
 
 
 def closed(app_dir):
@@ -52,13 +52,17 @@ def apply(args):
     candidate = args.build_dir / "server.prism.asar"
     manifest = json.loads((args.build_dir / "manifest.json").read_text("utf-8"))
     base, patched = manifest["original"], manifest["candidate"]
-    if base not in SUPPORTED_BASES or live.is_symlink():
-        raise ValueError("Unsupported base or redirected archive")
+    if live.is_symlink():
+        raise ValueError("Redirected archive")
     current = filehash(live)
     if current not in {base, patched}:
         raise ValueError("Installed archive differs from this build. Check the T3 version and build folder.")
     closed(app_dir)
     backup = live.with_name(f"server.before-prism-{base[:12]}.asar")
+    if base not in SUPPORTED_BASES:
+        stock = live if current == base else backup
+        if not stock.is_file() or filehash(stock) != base or not adapter_family(stock, base):
+            raise ValueError("Unsupported T3 Code adapter")
     if args.restore:
         if current != base:
             if backup.is_symlink() or filehash(backup) != base:

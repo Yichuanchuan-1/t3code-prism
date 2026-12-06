@@ -21,6 +21,19 @@ SUPPORTED_BASES = {
 }
 BASE_014 = "c4f39ab47fbef6984e504ccddbdeb40d85e00d9b3464bb0d9265e172df6b2836"
 SUPPORTED_BASES.add(BASE_014)
+
+def adapter_family(archive, digest):
+    if digest in SUPPORTED_BASES:
+        return "0.1.14" if digest == BASE_014 else "0.1.13"
+    from host_contract import code_digest
+    try:
+        signature = code_digest(archive, *catalog(archive))
+    except (KeyError, TypeError, ValueError, AssertionError, struct.error):
+        return None
+    return {
+        "5257c19ff729df05cd57bb77dd618b01f67132ced76a0dfd691f8e5982da8767":"0.1.13",
+        "1b5efffcbbe885e7d63e3bcc09daaf772f5163322d7810ab2af3fd2bf9fce05a":"0.1.14",
+    }.get(signature)
 def sha(data):return hashlib.sha256(data).hexdigest()
 def filehash(p):
     with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
@@ -43,12 +56,13 @@ def build(esbuild, LIVE, OUTPUT):
     if not __debug__:
         raise ValueError("Run Python without -O so that archive verification stays enabled.")
     original_hash = filehash(LIVE)
-    if original_hash not in SUPPORTED_BASES:
+    family = adapter_family(LIVE, original_hash)
+    if not family:
         raise ValueError("Unsupported base. Use a verified Windows x64 T3 Code 0.1.13 or 0.1.14 server.asar.")
     if LIVE.resolve() in {(OUTPUT / name).resolve() for name in ("server.prism.asar", "server.prism.building")}:
         raise ValueError("The source archive must be outside the generated archive paths.")
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    if original_hash == BASE_014:
+    if family == "0.1.14":
         from port_v014 import build_v014
         return build_v014(esbuild, LIVE, OUTPUT, original_hash)
     module=OUTPUT/"runtime.mjs"
