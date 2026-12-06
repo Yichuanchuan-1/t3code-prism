@@ -32,6 +32,7 @@ function connect(child, bundle, report) {
     let session;
     try {
       session = (await send("Target.attachToTarget", {targetId:t.targetId, flatten:true})).sessionId;
+      await send("Page.enable", {}, session);
       await send("Page.addScriptToEvaluateOnNewDocument", {source:entry}, session);
       const result = await send("Runtime.evaluate", {expression:entry, returnByValue:true}, session);
       if (result.exceptionDetails) throw new Error("Prism renderer entry failed");

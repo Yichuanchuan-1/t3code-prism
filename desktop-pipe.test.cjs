@@ -17,10 +17,10 @@ test("the desktop pipe loads one T3 page and ignores web previews and subframes"
     signal({method:"Target.targetInfoChanged", params:{targetInfo:{targetId:"t",type,url}}});
   }
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(commands.map(c => c.method), ["Target.setDiscoverTargets","Target.attachToTarget",
+  assert.deepEqual(commands.map(c => c.method), ["Target.setDiscoverTargets","Target.attachToTarget","Page.enable",
     "Page.addScriptToEvaluateOnNewDocument","Runtime.evaluate"]);
   assert.deepEqual(phases,["connected"]);
-  assert.match(commands[2].params.source, /window === window.top/);
+  assert.match(commands[3].params.source, /window === window.top/);
   replies.end();
   writes.end();
 });
