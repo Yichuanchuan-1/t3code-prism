@@ -135,7 +135,11 @@ function ProjectHeader({name, root, more}) {
 
 function Summary({host, cwd, more}) {
   const ref = Z.useMemo(() => Ur(host.environmentId, host.threadId), [host.environmentId, host.threadId]);
-  const projection = gs(host.isServerThread ? ref : null)?.projection;
+  const sourceRef = host.isServerThread ? ref : null;
+  const syncStatus = As(sourceRef);
+  const syncError = xs(sourceRef);
+  const navigate = Zo();
+  const projection = gs(sourceRef)?.projection;
   const current = projection?.thread.id === host.threadId ? projection : null;
   const related = bs(ref);
   const environments = Z.useMemo(() => [host.environmentId], [host.environmentId]);
@@ -169,6 +173,16 @@ function Summary({host, cwd, more}) {
   const row = r => <TaskRow key={r.key} row={r} threadRef={ref} providers={providers} isSubagent={r === main && currentIsChild} roleLabel={r === main ? currentRole : undefined}
     subtitle={r.previous ? "上一步 · " + r.previous : undefined}/>;
   const working = workingAgents.length > 0 || processes.length > 0;
+  const openOriginal = async () => {
+    await navigate({to:"/$environmentId/$threadId",params:nm(ref)});
+    Cf(); // T3's "return to content" action also works when this route is already open.
+  };
+  const originalLink = <button type="button" className="t3s-expand" onClick={openOriginal}>查看原线程</button>;
+  if (sourceRef && syncStatus === "deleted") return <section><Heading tools={more}>会话详情</Heading><p className="t3s-empty">原线程已移除。</p></section>;
+  if (sourceRef && syncStatus !== "live" && (current || working || syncError)) {
+    return <section><Heading tools={more}>原线程状态待确认</Heading>
+      <p className="t3s-empty">{syncError ? "尚未收到原线程的最新进度。" : "正在同步原线程的任务和产物。"}</p>{originalLink}</section>;
+  }
   if (!working && !files.length && !recent && !stopped) {
     const empty = !host.isServerThread ? "开始对话后，可在这里查看任务进展。" :
       !current ? "正在读取会话…" : main?.phase === "completed" ? "本轮已完成，回复见对话。" : "暂无进行中的任务。";
@@ -185,7 +199,8 @@ function Summary({host, cwd, more}) {
     {recent && recent === main && <section><Heading tools={!working && more}>本轮已完成</Heading>{row(recent)}</section>}
     {files.length > 0 && <section><Heading tools={!working && !recent && more}>本轮产物</Heading>
       <ResultRows key={main.key} files={files} threadRef={ref}/></section>}
-    {stopped && <section><Heading tools={!working && !files.length && !recent && more}>{labels[stopped.phase]}</Heading>{row(stopped)}</section>}
+    {stopped && <section><Heading tools={!working && !files.length && !recent && more}>{labels[stopped.phase]}</Heading>{row(stopped)}
+      {stopped.phase === "interrupted" && originalLink}</section>}
   </>;
 }
 
@@ -195,7 +210,7 @@ class NativeFallback extends Z.Component {
   render(){ return this.state.failed ? this.props.native() : this.props.children; }
 }
 
-function Session({host,project,density,renderNative,menuOpen}) {
+function Session({host,project,density,renderNative,menuOpen,nativeUsage}) {
   const [tools,setTools] = Z.useState(false);
   const button = Z.useRef(null), back = Z.useRef(null), restore = Z.useRef(false);
   Z.useLayoutEffect(() => {
@@ -214,6 +229,7 @@ function Session({host,project,density,renderNative,menuOpen}) {
   return <div className="t3s-details">
     {hasProject && <ProjectHeader name={name} root={root} more={more}/>}
     <Summary host={host} cwd={host.worktreePath || host.gitCwd || root} more={hasProject ? null : more}/>
+    {nativeUsage}
   </div>;
 }
 

@@ -1,4 +1,4 @@
-"""Build the Prism integration from a supported T3 Code 0.1.13 desktop archive."""
+"""Build Prism against a verified Windows x64 T3 Code desktop archive."""
 from pathlib import Path
 import argparse
 import copy
@@ -19,6 +19,8 @@ SUPPORTED_BASES = {
     "1a6f9c5a4e467f0870a15c3991d3ca587c900befd646f75a9f1bcfab308c0543",
     "ec0da87fe24a356e14796c2fc7adab4c82003578fb98c48c5ca69238b85b091c",
 }
+BASE_014 = "c4f39ab47fbef6984e504ccddbdeb40d85e00d9b3464bb0d9265e172df6b2836"
+SUPPORTED_BASES.add(BASE_014)
 def sha(data):return hashlib.sha256(data).hexdigest()
 def filehash(p):
     with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
@@ -42,10 +44,13 @@ def build(esbuild, LIVE, OUTPUT):
         raise ValueError("Run Python without -O so that archive verification stays enabled.")
     original_hash = filehash(LIVE)
     if original_hash not in SUPPORTED_BASES:
-        raise ValueError("Unsupported base. Use the original Windows x64 T3 Code 0.1.13 server.asar or the supported quota variant.")
+        raise ValueError("Unsupported base. Use a verified Windows x64 T3 Code 0.1.13 or 0.1.14 server.asar.")
     if LIVE.resolve() in {(OUTPUT / name).resolve() for name in ("server.prism.asar", "server.prism.building")}:
         raise ValueError("The source archive must be outside the generated archive paths.")
     OUTPUT.mkdir(parents=True, exist_ok=True)
+    if original_hash == BASE_014:
+        from port_v014 import build_v014
+        return build_v014(esbuild, LIVE, OUTPUT, original_hash)
     module=OUTPUT/"runtime.mjs"
     subprocess.run(["node",str(esbuild),str(ROOT/"runtime.mjs"),"--bundle","--platform=browser","--format=esm",
                     "--target=chrome125","--loader:.css=text","--minify","--legal-comments=inline",
@@ -153,6 +158,10 @@ def build(esbuild, LIVE, OUTPUT):
     changes={BASE+"index.html":new_html,BASE+"assets/"+module_name:runtime,BASE+"assets/"+overlay_name:overlay,
              BASE+"assets/"+net_overlay:net,BASE+"assets/"+picker_name:picker,BASE+"assets/"+main_name:main,
              BASE+"assets/"+sidebar_name:sidebar,BASE+"assets/"+markdown_name:markdown,**dock_frames,model_path:model,server_path:server}
+    write_archive(LIVE, OUTPUT, tree, offset, changes, replacements, original_hash, module_name, overlay_name)
+
+
+def write_archive(LIVE, OUTPUT, tree, offset, changes, replacements, original_hash, module_name, overlay_name):
     altered=copy.deepcopy(tree)
     body_size=LIVE.stat().st_size-offset
     cursor=body_size
@@ -181,8 +190,14 @@ def build(esbuild, LIVE, OUTPUT):
     with LIVE.open("rb") as a,tmp.open("rb") as b:
         a.seek(offset);b.seek(new_offset)
         while chunk:=a.read(4*1024*1024):assert b.read(len(chunk))==chunk
-    (OUTPUT/"overlay.mjs").write_bytes(overlay)
-    subprocess.run(["node","--check",str(OUTPUT/"overlay.mjs")],check=True)
+    for path, data in changes.items():
+        if path.endswith((".js", ".mjs")):
+            check = OUTPUT / (Path(path).stem + ".syntax.mjs")
+            check.write_bytes(data)
+            try:
+                subprocess.run(["node", "--check", str(check)], check=True)
+            finally:
+                check.unlink()
     os.replace(tmp,target)
     manifest={"original":original_hash,"candidate":filehash(target),"runtime":module_name,"overlay":overlay_name}
     (OUTPUT/"manifest.json").write_text(json.dumps(manifest,indent=2),"utf-8")

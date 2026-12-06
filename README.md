@@ -1,6 +1,6 @@
 # T3 Code Prism
 
-Prism Glass 是针对 **Windows x64 版 T3 Code Desktop 0.1.13** 的社区界面扩展。它把 Obsidian Prism 的光场、像素角色和分档动效接入 T3 的项目、会话和模型选择器。可以在 T3 的外观设置中切换主题。
+Prism Glass 支持 **Windows x64 版 T3 Code Desktop 0.1.14 和 0.1.13**。它把 Obsidian Prism 的光场、像素角色和分档动效接入 T3 的项目、会话和模型选择器。可以在 T3 的外观设置中切换主题。
 
 ## 使用体验
 
@@ -11,7 +11,9 @@ Prism Glass 是针对 **Windows x64 版 T3 Code Desktop 0.1.13** 的社区界面
 
 ## 构建与安装
 
-需要 Windows x64、Python 3.11 或更高版本、Node.js 20 或更高版本，以及本机的 T3 Code Desktop 0.1.13。扩展使用这个版本的前端和服务端入口。桌面端发行包可以从官方项目获取。[T3 Code 0.1.13](https://github.com/pingdotgg/t3code/releases/tag/v0.1.13)
+在 0.1.14 的原生额度页，**Codex · Credits** 显示当前账号可用的编辑点数。页面按整点显示，悬停可查看 Codex 返回的原始精度。此项随 T3 原有的额度读取和更新通知一起刷新。账号只返回百分比时，余额显示为「—」。
+
+需要 Windows x64、Python 3.11 或更高版本、Node.js 20 或更高版本，以及本机受支持的 T3 Code 原版资源包。构建器按文件哈希选择对应版本的入口。[T3 Code 0.1.14](https://github.com/pingdotgg/t3code/releases/tag/v0.1.14) · [T3 Code 0.1.13](https://github.com/pingdotgg/t3code/releases/tag/v0.1.13)
 
 在本仓库目录打开 PowerShell。把下面的示例路径换成实际的 T3 安装目录，这个目录中应该能看到 `resources\server.asar`。从已安装的旧版 Prism 升级时，先按下方「恢复」步骤，用旧版构建目录还原原件，再构建新版。
 
@@ -42,7 +44,7 @@ python install.py --app-dir "$t3" --restore
 
 ## 数据来源
 
-项目统计只读取当前环境中有权访问的会话和按日汇总。Token 总量采用服务商报告的输入与输出，缓存读取包含在输入中。周额度依赖 T3 已配置的服务商和用量来源，安装主题不会为账号创建新的额度来源。仓库分发插件源码、主题、资源和测试，T3 的桌面资源在使用者本机生成。
+项目统计只读取当前环境中有权访问的会话和按日汇总。Token 总量采用服务商报告的输入与输出，缓存读取包含在输入中。0.1.14 的右上角直接读取 T3 原生服务商额度。Gemini 环显示对应 Antigravity 账号的 Gemini 周额度，点环或首页的「模型配额」可打开 T3 原生额度页，查看该账号的各个额度池和重置时间。0.1.13 沿用旧版额度来源。仓库分发插件源码、主题、资源和测试，T3 的桌面资源在使用者本机生成。
 
 ## 署名与许可
 

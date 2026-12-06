@@ -23,7 +23,8 @@ export function mount(slot, first) {
   const release=acquireStyle();
   column.dataset.t3pActive="";
   let state=first, host, pane, light, frame=0, closed=false;
-  const quotas=mountQuotas(slot,state), forced=matchMedia("(forced-colors: active)");
+  const quotas=first.nativeQuotas ? null : mountQuotas(slot,state);
+  const forced=matchMedia("(forced-colors: active)");
   function sync() {
     frame=0;if(closed)return;
     const nextHost=forced.matches ? null : column.querySelector('[data-slot="composer-host"]');
@@ -44,10 +45,10 @@ export function mount(slot, first) {
   return {
     update(next){
       if(next.environment!==state.environment||next.active!==state.active||next.model!==state.model||
-        next.providers!==state.providers||next.sources!==state.sources) quotas.update(next);
+        next.providers!==state.providers||next.sources!==state.sources) quotas?.update(next);
       const layoutChanged=state.draft!==next.draft || state.thread!==next.thread;
       state=next;if(layoutChanged){cancelAnimationFrame(frame);sync()}else if(pane&&light)light.update(pane,next,host);
     },
-    destroy(){closed=true;observer.disconnect();forced.removeEventListener("change",schedule);cancelAnimationFrame(frame);light?.release();quotas.destroy();delete column.dataset.t3pActive;release();},
+    destroy(){closed=true;observer.disconnect();forced.removeEventListener("change",schedule);cancelAnimationFrame(frame);light?.release();quotas?.destroy();delete column.dataset.t3pActive;release();},
   };
 }

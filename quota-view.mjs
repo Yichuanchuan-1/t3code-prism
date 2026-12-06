@@ -1,4 +1,4 @@
-import {readQuotas, weekly, balance, percent, detailedPercent, resetTime} from "./quotas.mjs";
+import {createQuotaReader, historical, weekly, balance, percent, detailedPercent, resetTime} from "./quotas.mjs";
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -15,7 +15,7 @@ function smallWindow(row, now) {
   const name = el("span","",label+"剩余"+(row.modelIds.length ? " · "+row.modelIds.join(" / ") : ""));
   line.append(name, el("strong","",value === null ? "—" : detailedPercent(value)));
   const reset = resetTime(row.reset);
-  if (reset) line.append(el("small","t3p-meta", (value === null ? "上次重置 " : "重置 ")+reset));
+  if (reset) line.append(el("small","t3p-meta", (Date.parse(row.reset) <= now ? "上次重置 " : "重置 ")+reset));
   return line;
 }
 
@@ -38,19 +38,21 @@ function accountCard(entry, account, now) {
   fill.style.width = (value ?? 0)+"%";
   bar.append(fill);
   const weeklyMeta = el("div","t3p-week-note");
-  weeklyMeta.append(el("span","","每周剩余"));
+  weeklyMeta.append(el("span","",value !== null && historical(account,now) ? "上次记录的每周剩余" : "每周剩余"));
   const reset = resetTime(main?.reset);
-  if (reset) weeklyMeta.append(el("span","", (value === null ? "上次重置 " : "重置 ")+reset));
+  if (reset) weeklyMeta.append(el("span","", (Date.parse(main.reset) <= now ? "上次重置 " : "重置 ")+reset));
   card.append(head,bar,weeklyMeta);
   for (const w of account?.windows || []) {
     if (w !== main) card.append(smallWindow(w,now));
   }
-  const notice = account?.notice || (value === null ? main ? "等待新窗口读数" : "暂无周额度读数" : "");
+  const notice = account?.notice || (value === null ? "等待新的周额度读数" : historical(account,now) ? "等待刷新" : "");
   if (notice) card.append(el("small","t3p-meta t3p-notice",notice));
+  if (account?.diagnostic) card.append(el("small","t3p-meta t3p-notice",account.diagnostic));
   return card;
 }
 
 export function mountQuotas(slot, initial) {
+  const readQuotas=createQuotaReader();
   const events = new AbortController();
   const on = (target, type, handler, options={}) => target.addEventListener(type,handler,{...options,signal:events.signal});
   const toolbar=el("div","t3p-quotas");
@@ -158,13 +160,17 @@ export function mountQuotas(slot, initial) {
       node.label.textContent=entry.name;
       node.short.textContent=entry.key==="codex" ? "C" : entry.name.replace("Gemini ","G");
       const value=balance(entry.week,now), text=percent(value);
+      const history=value!==null && historical(entry.account,now);
+      node.ring.dataset.historical=String(history);
       node.ring.style.setProperty("--t3p-percent",(value??0)+"%");
       node.ring.dataset.empty=String(value===null); node.number.textContent=text;
       node.button.title=[entry.name,entry.account?.name!==entry.name && entry.account?.name,
-        value===null?"周额度暂无有效读数":"周额度剩余 "+text+"%",entry.account?.stale && "上次读取未成功"].filter(Boolean).join(" · ");
+        value===null?"周额度暂无有效读数":(history?"上次记录的周额度剩余 ":"周额度剩余 ")+text+"%",history && resetTime(entry.account.checked)].filter(Boolean).join(" · ");
       node.button.setAttribute("aria-label",node.button.title+"，查看额度详情");
       for (const account of entry.accounts) for(const w of account.windows) {
         const t=Date.parse(w.reset); if (t>now) next=Math.min(next,t);
+        if (w.validUntil>now) next=Math.min(next,w.validUntil);
+        if (account.freshUntil>now) next=Math.min(next,account.freshUntil);
       }
     }
     if(Number.isFinite(next)) timer=setTimeout(render,Math.min(2147480000,Math.max(50,next-now+25)));

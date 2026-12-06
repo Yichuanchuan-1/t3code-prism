@@ -1,5 +1,5 @@
 import {usageView, projectView, startOf, bookEquivalent, compact, count, chartLine, inputTokens} from "./home-tokens.mjs";
-import {readQuotas, balance, detailedPercent, resetTime} from "./quotas.mjs";
+import {createQuotaReader, historical, balance, detailedPercent, resetTime} from "./quotas.mjs";
 import upstream from "./vendor/home-studio.css";
 import style from "./home-token.css";
 
@@ -91,24 +91,26 @@ function watchSize(update) {
 const compactSize=()=>matchMedia("(max-height:714px), (max-width:600px)").matches;
 
 function QuotaPage({quota}) {
-  const [now,setNow]=Z.useState(Date.now);
-  const entries=Z.useMemo(()=>readQuotas(quota??{}),[quota]);
+  const [tick,setNow]=Z.useState(Date.now);
+  const now=Date.now();
+  const reader=Z.useMemo(()=>createQuotaReader(),[]);
+  const entries=Z.useMemo(()=>reader(quota??{}),[reader,quota]);
   Z.useEffect(()=>{
-    const resets=entries.flatMap(e=>e.accounts.flatMap(a=>a.windows.map(w=>Date.parse(w.reset)))).filter(t=>t>now);
+    const resets=entries.flatMap(e=>e.accounts.flatMap(a=>[a.freshUntil,...a.windows.flatMap(w=>[Date.parse(w.reset),w.validUntil])])).filter(t=>t>Date.now());
     if(!resets.length)return;
     const timer=setTimeout(()=>setNow(Date.now()),Math.min(2147480000,Math.max(50,Math.min(...resets)-Date.now()+25)));
     return ()=>clearTimeout(timer);
-  },[entries,now]);
+  },[entries,tick]);
   return <div className="t3p-studio-quotas">{entries.map(e=>{
     const value=balance(e.week,now);
     return <article key={e.key} data-key={e.key} data-tone={e.tone}><div><strong>{e.name}</strong><b>{value==null?"—":detailedPercent(value)}</b></div>
       <div className="t3p-studio-meter" aria-hidden="true"><i style={{width:(value??0)+"%"}}/></div>
-      <small>{value==null?e.account?.notice||"暂无有效的周额度读数":"每周剩余额度"}{value!=null&&e.week?.reset?" · "+resetTime(e.week.reset)+" 重置":""}</small>
+      <small>{value==null?e.account?.notice||"暂无有效的周额度读数":historical(e.account,now)?"上次读取 "+resetTime(e.account.checked):"每周剩余额度"}{value!=null&&e.week?.reset?" · "+resetTime(e.week.reset)+" 重置":""}</small>
     </article>;
   })}</div>;
 }
 
-export function TokenHome({summary,environmentId,today,aggregate,error,canRead,onRefresh,refreshing,onWindowChange,quota}) {
+export function TokenHome({summary,environmentId,today,aggregate,error,canRead,onRefresh,refreshing,onWindowChange,quota,quotaLink}) {
   const [range,setRange]=Z.useState("all"),[tab,setTab]=Z.useState("overview"),[expanded,setExpanded]=Z.useState(false),[selection,setSelection]=Z.useState("all");
   const small=Z.useSyncExternalStore(watchSize,compactSize,()=>false),open=!small||expanded,bodyId=Z.useId();
   const studio=summary?.prismStudio;
@@ -129,8 +131,10 @@ export function TokenHome({summary,environmentId,today,aggregate,error,canRead,o
       onClick={()=>setExpanded(!expanded)}><b>Token 消耗记录</b><span>{usable?compact(data.totals.totalTokens):"—"} <i aria-hidden="true">{open?"⌃":"⌄"}</i></span></button>}
     {open&&<div className="t3p-token-body" id={bodyId}>
       <div className="ag-cs-home-panel-head"><div className="ag-cs-home-tabs" role="group" aria-label="用量视图">
-        {Object.entries({overview:"概览",models:"模型",quotas:"模型配额"}).map(([key,label])=><button type="button" key={key} className="ag-cs-home-tab"
-          data-active={tab===key?"":undefined} aria-pressed={tab===key} onClick={()=>setTab(key)}>{label}</button>)}</div>
+        {Object.entries({overview:"概览",models:"模型",quotas:"模型配额"}).map(([key,label])=>
+          key==="quotas"&&quotaLink ? <Z.Fragment key={key}>{quotaLink}</Z.Fragment> :
+          <button type="button" key={key} className="ag-cs-home-tab" data-active={tab===key?"":undefined}
+            aria-pressed={tab===key} onClick={()=>setTab(key)}>{label}</button>)}</div>
         {tab!=="quotas"&&<><select className="t3p-studio-select" aria-label="统计项目" value={scope} onChange={e=>setSelection(e.target.value)}>
           {studio&&<><option value="all">全部项目</option>{studio.projects.map(p=><option key={p.id} value={"id/"+p.id}>{p.title}</option>)}</>}
           <option value="environment">整个环境</option></select>

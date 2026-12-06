@@ -45,5 +45,5 @@ function T3PrismTokenQuery({environment,providers,sources,active,model}) {
   },[query.data,query.isPending,query.refresh,permitted]);
   return Z.createElement(T3PrismTokenUI.TokenHome,{summary:query.data,environmentId:environment,today,aggregate:t3PrismAggregateUsage,
     error:query.error,canRead:permitted,onRefresh:query.refresh,refreshing:query.isPending,onWindowChange:setSinceDay,
-    quota:{providers,sources,active,model}});
+    quota:{environment,providers,sources,active,model}});
 }

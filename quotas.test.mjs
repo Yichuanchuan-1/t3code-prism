@@ -1,11 +1,46 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readQuotas, weekly, balance, percent, detailedPercent} from "./quotas.mjs";
+import {headerAccounts, nativeWeekly} from "./native-weekly.mjs";
+import {codexCreditBalance} from "./codex-credits.mjs";
+import {readQuotas, createQuotaReader, historical, weekly, balance, percent, detailedPercent} from "./quotas.mjs";
 
 const win=(kind,usedPercent,extra={})=>({kind,id:kind,label:kind,usedPercent,...extra});
 const provider=(driver,instanceId,options={})=>({driver,instanceId,displayName:instanceId,enabled:true,...options});
 const first=provider("antigravity","antigravity",{displayName:"Antigravity1"});
+test("Codex spendable credits preserve decimals and distinguish zero, unlimited, and an absent balance",()=>{
+  assert.equal(codexCreditBalance({balance:"12345.250000",hasCredits:true}),"12345.250000");
+  assert.equal(codexCreditBalance({balance:"0",hasCredits:false}),"0");
+  assert.equal(codexCreditBalance({unlimited:true,balance:null}),"unlimited");
+  for(const value of [undefined,null,{}, {hasCredits:true}, {balance:""}, {balance:"NaN"}, {availableCount:2}])
+    assert.equal(codexCreditBalance(value),null);
+});
 const second=provider("antigravity","antigravity_2",{displayName:"Antigravity2"});
+
+test("0.1.14 keeps each native Gemini weekly pool separate from Claude/GPT and the session window",()=>{
+  const one={...first,usageLimits:{windows:[win("weekly",10,{id:"3p-weekly"}),win("weekly",100,{id:"gemini-weekly"})]}};
+  const two={...second,usageLimits:{windows:[win("session",42,{id:"gemini-5h"}),win("weekly",0,{id:"gemini-weekly"})]}};
+  const rows=headerAccounts([two,one]);
+  assert.deepEqual(rows.map(r=>[r.name,nativeWeekly(r.provider,0)]),[["Gemini 1",0],["Gemini 2",100]]);
+  assert.deepEqual(headerAccounts([two,{...one,enabled:false}]).map(r=>r.name),["Gemini 2"]);
+  assert.equal(nativeWeekly({...one,usageLimits:{windows:[one.usageLimits.windows[0]]}},0),null);
+});
+
+test("0.1.14 displays missing, expired or inaccessible readings as unknown",()=>{
+  const native={...first,usageLimits:{windows:[win("weekly",38,{id:"gemini-weekly",resetsAt:"2026-12-07T00:00:00Z"})]}};
+  const now=Date.parse("2026-12-06T00:00:00Z");
+  assert.equal(nativeWeekly(native,now),62);
+  assert.equal(nativeWeekly(native,Date.parse("2026-12-07T00:00:00Z")),null);
+  assert.equal(nativeWeekly({...native,auth:{status:"unauthenticated"}},now),null);
+  assert.equal(nativeWeekly({...native,usageLimits:{...native.usageLimits,needsUsageAccess:true}},now),null);
+  assert.equal(nativeWeekly({...native,usageLimits:{...native.usageLimits,unavailable:{reason:"probeFailed"}}},now),null);
+  assert.equal(nativeWeekly({...native,usageLimits:{windows:[]}},now),null);
+});
+
+test("0.1.14 Codex weekly summary selects the native account-wide weekly limit",()=>{
+  const codex=provider("codex","codex",{usageLimits:{windows:[win("weekly",21,{modelIds:["model-a"]}),win("weekly",99.5,{id:"secondary"})]}});
+  assert.equal(nativeWeekly(codex,0),0.5);
+  assert.deepEqual(headerAccounts([codex]).map(r=>r.name),["Codex"]);
+});
 const codex=provider("codex","codex",{usageLimits:{windows:[win("weekly",8)]}});
 const pool=(account,used)=>({providerInstanceId:account.instanceId,id:account.instanceId+"-gemini-antigravity-cli",
   label:account.displayName+" · Gemini",windows:[win("session",7,{id:"gemini-5h"}),win("weekly",used,{id:"gemini-weekly"})]});
@@ -13,6 +48,54 @@ const shared={providerInstanceId:second.instanceId,id:"second-claude-gpt-antigra
 const source=quotaAccounts=>({id:"gemini-antigravity-cli",kind:"http",quotaAccounts});
 const state={providers:[codex,first,second],sources:[source([pool(first,100),pool(second,5),shared])],active:"antigravity_2",model:"gemini"};
 const values=state=>readQuotas(state).map(e=>[e.key,e.name,balance(e.week)]);
+
+test("helper collection time controls historical status and expiration independently of the HTTP poll",()=>{
+  const now=Date.UTC(2026,11,5,5), checked=new Date(now).toISOString();
+  const sample=pool(first,42);
+  sample.label+=" · 读取于 "+checked;
+  const feed={...source([sample]),checkedAt:new Date(now+120000).toISOString()};
+  const entry=createQuotaReader()({providers:[first],sources:[feed]},now+120000)[1];
+  assert.equal(entry.account.checked,checked);
+  assert.equal(historical(entry.account,now+239999),false);
+  assert.equal(historical(entry.account,now+240000),true);
+  assert.equal(balance(entry.week,now+899999),58);
+  assert.equal(balance(entry.week,now+900000),null);
+});
+
+test("failed polls retain an identified sample only until reset and never carry it to a new login or environment",()=>{
+  const now=Date.UTC(2026,11,5,5), stamp=new Date(now).toISOString();
+  const sample=pool(first,100);
+  sample.label+=" · 读取于 "+stamp;
+  sample.windows[1].resetsAt=new Date(now+60000).toISOString();
+  const login=(email)=>({...first,auth:{status:"authenticated",email}});
+  const snapshot=(email,feed,environment="local")=>({environment,providers:[login(email)],sources:[feed]});
+  const feed=source([sample]), failed={...source([]),error:"timeout"};
+  const reader=createQuotaReader();
+  reader(snapshot("a",feed),now);
+  const restored=reader(snapshot("a",failed),now+1000)[1];
+  assert.equal(balance(restored.week,now+1000),0);
+  assert.equal(historical(restored.account,now+1000),true);
+  assert.equal(balance(restored.week,now+60000),null);
+  assert.equal(balance(reader(snapshot("b",feed),now+1000)[1].week,now),null);
+  assert.equal(balance(reader(snapshot("b",failed),now+2000)[1].week,now),null);
+  sample.label=first.displayName+" · Gemini · 读取于 "+new Date(now+3000).toISOString();
+  assert.equal(balance(reader(snapshot("b",feed),now+3000)[1].week,now+3000),0);
+  assert.equal(balance(reader(snapshot("b",failed),now+4000)[1].week,now+4000),0);
+  assert.equal(balance(reader(snapshot("b",failed,"other"),now+5000)[1].week,now),null);
+});
+
+test("native Codex history expires and sign-out removes it",()=>{
+  const now=Date.UTC(2026,11,5,5), reader=createQuotaReader();
+  const read=(auth,limits)=>reader({providers:[{...codex,auth,usageLimits:limits}]},now)[0];
+  const auth={status:"authenticated",profileId:"p"};
+  const limits={checkedAt:new Date(now).toISOString(),windows:[win("weekly",14)]};
+  read(auth,limits);
+  const entry=read(auth,{unavailable:true});
+  assert.equal(balance(entry.week,now),86);
+  assert.equal(balance(entry.week,now+900000),null);
+  assert.equal(balance(read({status:"unauthenticated"},limits).week,now),null);
+  assert.equal(balance(read(auth,{unavailable:true}).week,now),null);
+});
 
 test("each configured Gemini has a fixed independent ring through active model, provider and source reordering",()=>{
   const expected=[["codex","Codex",92],["gemini/antigravity","Gemini 1",0],["gemini/antigravity_2","Gemini 2",95]];
