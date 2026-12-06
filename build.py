@@ -105,11 +105,10 @@ def build(esbuild, LIVE, OUTPUT):
     patched=replace_one(patched,"function Jz(e){let t=",
         "function Jz(e){if(e.target?.closest?.('[data-t3p-effort-slider]') && "
         "['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;let t=")
-    patched=replace_one(patched,"onContextMenu:ae,children:[ge,_e]","onContextMenu:ae,children:[ge,_e,(0,$.jsx)(T3PrismSlot,{})]")
     start="(0,$.jsx)(JV,{activeThreadEnvironmentId:Zr.environmentId"
     end="...tg?{onFindInThread:ag}:{}})]}),(0,$.jsx)(`div`,{className:`relative flex min-h-0 min-w-0 flex-1`"
-    patched=replace_one(patched,start,"(0,$.jsx)(T3PrismScope,{environment:i,active:Ys,model:Qs,providers:ds,sources:os?.usageLimitSources??$G,draft:Su,thread:Zr.id,working:!!hl,hasError:!!ya,children:"+start)
-    patched=replace_one(patched,end,end.replace(":{}})]}",":{}})})]}"))
+    patched=replace_one(patched,start,"(0,$.jsxs)(T3PrismScope,{environment:i,active:Ys,model:Qs,providers:ds,sources:os?.usageLimitSources??$G,draft:Su,thread:Zr.id,working:!!hl,hasError:!!ya,children:["+start)
+    patched=replace_one(patched,end,end.replace(":{}})]}",":{}}),Z.createElement(T3PrismSlot)]})]}"))
     overlay=patched.encode()
     overlay_name="ThreadRouteView-Prism-"+sha(overlay)[:14]+".js"
     html=extract(LIVE,tree,offset,BASE+"index.html").decode()

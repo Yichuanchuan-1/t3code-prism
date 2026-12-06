@@ -1,6 +1,7 @@
 import style from "./prism.css";
 import {mountQuotas} from "./quota-view.mjs";
 import {nativeQuotaEntries} from "./native-weekly.mjs";
+import {mainHeaderSelector} from "./quota-layout.mjs";
 
 // The launcher loads this entry only in the T3 application window.
 // Read the current committed tree so a previous account cannot survive a route change.
@@ -61,9 +62,9 @@ export function startDesktopQuota() {
   };
   function sync() {
     frame = 0;
-    const column = document.querySelector("[data-chat-column]");
-    const tabs = document.querySelector("[data-right-panel-tabbar]");
-    const target = tabs ?? document.querySelector("[data-workspace-titlebar-controls]");
+    const target = [...document.querySelectorAll(mainHeaderSelector)].find(header =>
+      !header.closest('[data-workspace-area="panel"],[data-side-chat-pane]'));
+    const column = target?.parentElement;
     const native = document.querySelector("[data-t3-prism-slot]:not([data-prism-independent]) .t3p-quotas");
     if (document.documentElement.dataset.themeId !== "prism-glass" || !column || !target || native) {
       reset();
@@ -77,9 +78,6 @@ export function startDesktopQuota() {
       slot = document.createElement("span");
       slot.dataset.prismIndependent = "";
       slot.dataset.t3PrismSlot = "";
-      if (tabs) slot.dataset.t3PrismSideQuotas = "";
-      slot.style.order = tabs ? "1" : "-1";
-      slot.style.pointerEvents = "auto";
       sheet = document.createElement("style");
       sheet.textContent = style;
       document.head.append(sheet);
@@ -89,7 +87,7 @@ export function startDesktopQuota() {
     previous = providers;
   }
   const queue = () => { if (!frame && !document.hidden) frame = requestAnimationFrame(sync); };
-  const anchors = "[data-right-panel-tabbar],[data-workspace-titlebar-controls],[data-chat-column],[data-t3-prism-slot]:not([data-prism-independent])";
+  const anchors = mainHeaderSelector + ",[data-chat-column],[data-t3-prism-slot]:not([data-prism-independent])";
   const observer = new MutationObserver(changes => {
     for (const c of changes) {
       if (c.type === "attributes" || [...c.addedNodes,...c.removedNodes].some(n =>

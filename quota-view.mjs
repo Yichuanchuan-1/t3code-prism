@@ -1,4 +1,5 @@
 import {createQuotaReader, historical, weekly, balance, percent, detailedPercent, resetTime, formatCodexCredits} from "./quotas.mjs";
+import {observeMainQuota} from "./quota-layout.mjs";
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -79,12 +80,18 @@ export function mountQuotas(slot, initial, readQuotas=createQuotaReader()) {
 
   let entries=[], opener=null, selected=null, timer=0;
   const buttons=new Map();
+  const mainHeader = slot.parentElement.matches("[data-chat-header]");
+  if (mainHeader) slot.dataset.t3pQuotaLayout = "pending";
+  const layout = mainHeader ? observeMainQuota(slot,position) : null;
   function position() {
     if (!opener) return;
-    const box=toolbar.getBoundingClientRect(), width=document.documentElement.clientWidth;
+    if (!opener.getClientRects().length || slot.closest('[inert],[aria-hidden="true"]')) { hide(false); return; }
+    const box=toolbar.getBoundingClientRect();
+    const bounds = layout?.getBounds() ?? {left:0,right:document.documentElement.clientWidth};
+    popup.style.maxWidth = Math.max(0,bounds.right-bounds.left-16) + "px";
     const top=Math.max(4,Math.round(box.bottom+7));
     popup.style.maxHeight=Math.max(60,innerHeight-top-8)+"px";
-    popup.style.left=Math.max(8,Math.min(width-popup.offsetWidth-8,box.right-popup.offsetWidth))+"px";
+    popup.style.left=Math.max(bounds.left+8,Math.min(bounds.right-popup.offsetWidth-8,box.right-popup.offsetWidth))+"px";
     popup.style.top=top+"px";
   }
   function expanded() {
@@ -187,6 +194,8 @@ export function mountQuotas(slot, initial, readQuotas=createQuotaReader()) {
   }
   function update(snapshot) {entries=readQuotas(snapshot);render();}
   update(initial);
-  return {update,destroy(){clearTimeout(timer);hide(false);events.abort();toolbar.remove();popup.remove();slot.hidden=true;}};
+  return {update,destroy(){clearTimeout(timer);layout?.destroy();hide(false);events.abort();toolbar.remove();popup.remove();slot.hidden=true;
+    if (mainHeader) { delete slot.dataset.t3pQuotaLayout; slot.style.removeProperty("margin-right"); }
+  }};
 }
 mountQuotas.serial=0;
