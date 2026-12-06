@@ -2,16 +2,20 @@ import {nativeQuotaEntries} from "./native-weekly.mjs";
 import {mountQuotas} from "./quota-view.mjs";
 
 const controlsSelector = "[data-workspace-titlebar-controls]";
-const controls = () => document.querySelector(controlsSelector);
+const tabBarSelector = "[data-right-panel-tabbar]";
+const observedSelector = `${tabBarSelector},${controlsSelector}`;
+const controls = () => document.querySelector(tabBarSelector) ?? document.querySelector(controlsSelector);
 function watchControls(update) {
   let previous = controls();
   const observer = new MutationObserver(changes => {
-    if (previous?.isConnected) return;
     for (const change of changes) {
       for (const node of [...change.addedNodes,...change.removedNodes]) {
-        if (node.nodeType === 1 && (node.matches(controlsSelector) || node.querySelector(controlsSelector))) {
-          previous = controls();
-          update();
+        if (node.nodeType === 1 && (node.matches(observedSelector) || node.querySelector(observedSelector))) {
+          const next = controls();
+          if (next !== previous) {
+            previous = next;
+            update();
+          }
           return;
         }
       }
@@ -35,8 +39,10 @@ function Rings({providers,environment}) {
     mount.current = popup;
     return ()=>{popup.destroy();mount.current=null;};
   }, []);
+  const inTabBar = toolbar?.matches(tabBarSelector);
   const slot = <span key={environment} ref={mountSlot} hidden data-t3-prism-slot=""
-    style={{order:-1,pointerEvents:"auto"}}/>;
+    data-t3-prism-side-quotas={inTabBar ? "" : undefined}
+    style={{order:inTabBar ? 1 : -1,pointerEvents:"auto"}}/>;
   return toolbar ? iA.createPortal(slot,toolbar) : slot;
 }
 

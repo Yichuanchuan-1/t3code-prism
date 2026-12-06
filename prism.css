@@ -47,6 +47,14 @@
 .t3p-small-window {display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 6px;border-top:1px solid var(--p-edge);margin-top:6px;padding-top:5px;font-size:11px}
 .t3p-small-window>strong {font-weight:600}.t3p-small-window>small {margin-inline-start:auto}
 .t3p-credits {justify-content:space-between}
+[data-right-panel-tabbar]:has(>[data-t3-prism-side-quotas]) {container:prism-panel-tabbar / inline-size}
+[data-right-panel-tabbar]:has(>[data-t3-prism-side-quotas]) > :has(>[data-panel-layout-controls]) {order:2}
+[data-t3-prism-side-quotas] .t3p-ring-label {display:none}
+[data-t3-prism-side-quotas] .t3p-ring-short {display:inline}
+[data-t3-prism-side-quotas] .t3p-detail-trigger {display:inline-block}
+@container prism-panel-tabbar (max-width:370px) {
+  [data-t3-prism-side-quotas] .t3p-quota-trigger {display:none}
+}
 .t3p-notice {display:block;margin:4px 0 0}
 .t3p-source-time {margin:8px 3px 0}
 /* The interactive field belongs to the empty draft. It never paints behind a message. */
