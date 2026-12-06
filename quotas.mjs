@@ -1,3 +1,5 @@
+import {codexCreditBalance} from "./codex-credits.mjs";
+
 // T3 supplies usedPercent. A Gemini pool belongs to one provider instance.
 const byInstanceId = new Intl.Collator("en", {numeric:true});
 const minute = 60_000;
@@ -18,7 +20,7 @@ function geminiInstanceId(account, providers, source) {
   return null;
 }
 
-function windows(raw) {
+export function quotaWindows(raw) {
   return (raw || []).filter(w => Number.isFinite(w.usedPercent) && w.usedPercent >= 0 && w.usedPercent <= 100)
     .map(w => ({id: w.id, kind: w.kind, label: w.label || w.id, modelIds: w.modelIds || [],
       remaining: 100 - w.usedPercent, reset: w.resetsAt || null}));
@@ -36,7 +38,7 @@ export function readQuotas(snapshot) {
     if (p.driver === "antigravity") gemini.set(p.instanceId, {id:p.instanceId, name, windows:[], notice:"来源未提供额度"});
     if (p.driver !== "codex") continue;
     const limits = p.usageLimits;
-    codex.push({id: p.instanceId, name, windows: windows(limits?.windows),
+    codex.push({id: p.instanceId, name, windows: quotaWindows(limits?.windows),
       checked: limits?.checkedAt, stale: !!limits?.unavailable, notice: limits?.unavailable ? "上次读取未成功" : ""});
   }
   for (const source of snapshot.sources || []) {
@@ -45,7 +47,7 @@ export function readQuotas(snapshot) {
       const limits = account.usageLimits;
       // A routing hub is a separate account source; its quotas cannot be added to a local login.
       codex.push({id: source.id + "/" + account.id, name: source.label + " · " + account.id,
-        windows: windows(limits?.windows), checked: limits?.checkedAt || source.checkedAt,
+        windows: quotaWindows(limits?.windows), checked: limits?.checkedAt || source.checkedAt,
         stale: !!(limits?.unavailable || source.error), notice: source.error || limits?.unavailable ? "上次读取未成功" : ""});
     }
     if (source.kind !== "http") continue;
@@ -57,7 +59,7 @@ export function readQuotas(snapshot) {
       const id = geminiInstanceId(account, configuredGemini, source);
       if (!id || (known.has(id) && (!available(known.get(id)) || known.get(id).driver !== "antigravity"))) continue;
       const name = known.get(id)?.displayName || account.label?.split(" · ")[0] || id;
-      const bins = windows(raw.filter(w => !w.id?.startsWith("3p-")));
+      const bins = quotaWindows(raw.filter(w => !w.id?.startsWith("3p-")));
       // The native HTTP quota schema preserves account labels, but drops extra metadata fields.
       const stamp = / · (上次读取|读取于) (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)$/.exec(account.label || "");
       const timestamp = stamp ? Date.parse(stamp[2]) : NaN;
@@ -94,7 +96,7 @@ export function weekly(account, model) {
 }
 
 export function balance(w, now = Date.now()) {
-  if (!w || w.validUntil <= now || (w.reset && Date.parse(w.reset) <= now)) return null;
+  if (!w || w.validUntil <= now || (w.reset && !(Date.parse(w.reset) > now))) return null;
   return w.remaining;
 }
 
@@ -163,6 +165,12 @@ export function detailedPercent(value) {
   if (value > 0 && value < .05) return "<0.1%";
   if (value < 100 && value > 99.95) return ">99.9%";
   return new Intl.NumberFormat("zh-CN",{maximumFractionDigits:1}).format(value)+"%";
+}
+
+export function formatCodexCredits(balance) {
+  if (balance === "unlimited") return "∞";
+  if (codexCreditBalance({balance}) === null) return "—";
+  return new Intl.NumberFormat(undefined,{maximumFractionDigits:0}).format(Number(balance))+" credits";
 }
 
 export function resetTime(time) {

@@ -46,6 +46,7 @@
 .t3p-week-note {display:flex;justify-content:space-between;gap:8px}
 .t3p-small-window {display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 6px;border-top:1px solid var(--p-edge);margin-top:6px;padding-top:5px;font-size:11px}
 .t3p-small-window>strong {font-weight:600}.t3p-small-window>small {margin-inline-start:auto}
+.t3p-credits {justify-content:space-between}
 .t3p-notice {display:block;margin:4px 0 0}
 .t3p-source-time {margin:8px 3px 0}
 /* The interactive field belongs to the empty draft. It never paints behind a message. */

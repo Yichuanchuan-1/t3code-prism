@@ -1,18 +1,24 @@
+import {balance, quotaWindows} from "./quotas.mjs";
+
 const byId = new Intl.Collator("en", {numeric:true});
 
-export function nativeWeekly(provider, now) {
+function currentLimits(provider) {
   const limits = provider.usageLimits;
   if (provider.enabled === false || provider.installed === false ||
       provider.auth?.status === "unauthenticated" || provider.auth?.action ||
       !limits || limits.unavailable || limits.needsUsageAccess || !Array.isArray(limits.windows)) return null;
-  const weekly = limits.windows.filter(w => w.kind === "weekly");
-  const window = provider.driver === "antigravity"
+  return limits;
+}
+
+function weeklyWindow(provider, windows) {
+  const weekly = windows.filter(w => w.kind === "weekly");
+  return provider.driver === "antigravity"
     ? weekly.find(w => w.id === "gemini-weekly")
     : weekly.find(w => w.id === "secondary") ?? weekly.find(w => !w.modelIds?.length);
-  if (!window || !Number.isFinite(window.usedPercent) ||
-      window.usedPercent < 0 || window.usedPercent > 100 ||
-      (window.resetsAt != null && !(Date.parse(window.resetsAt) > now))) return null;
-  return 100 - window.usedPercent;
+}
+
+export function nativeWeekly(provider, now) {
+  return balance(weeklyWindow(provider, quotaWindows(currentLimits(provider)?.windows)), now);
 }
 
 export function headerAccounts(providers) {
@@ -29,4 +35,21 @@ export function headerAccounts(providers) {
     });
   }
   return entries;
+}
+
+export function nativeQuotaEntries(providers) {
+  return headerAccounts(providers).map(({provider,name,short,tone})=>{
+    const limits = currentLimits(provider);
+    const windows = quotaWindows(limits?.windows).map(window=>{
+      if (provider.driver === "codex") return window;
+      const group = window.id.startsWith("gemini-") ? "Gemini" : window.id.startsWith("3p-") ? "Claude / GPT" : "";
+      const label = group && window.kind === "weekly" ? group+" · 每周" :
+        group && window.id.endsWith("-5h") ? group+" · 5 小时" : window.label;
+      return {...window,quotaLabel:label};
+    });
+    const account = {name:provider.displayName || provider.instanceId,windows,checked:limits?.checkedAt,
+      showCredits:provider.driver === "codex",
+      credits:provider.auth?.status === "authenticated" ? limits?.codexCreditBalance : undefined};
+    return {key:provider.instanceId,name,short,tone,account,accounts:[account],week:weeklyWindow(provider,windows)};
+  });
 }

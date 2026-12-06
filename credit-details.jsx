@@ -1,3 +1,5 @@
+import {formatCodexCredits} from "./quotas.mjs";
+
 export function CreditDetails({presentations}) {
   const rows = [];
   for (const [environmentId, entry] of presentations) {
@@ -12,14 +14,11 @@ export function CreditDetails({presentations}) {
     }
   }
   if (!rows.length) return null;
-  const formatter = new Intl.NumberFormat(undefined,{maximumFractionDigits:0});
   return <section className="flex flex-col gap-2" aria-label="Codex Credits">
     {rows.map(({key,name,environment,balance})=> {
-      const value = balance === "unlimited" ? "∞" :
-        balance != null && /^\d+(?:\.\d+)?$/.test(balance) ? formatter.format(Number(balance))+" credits" : "—";
       return <div key={key} className="flex items-center justify-between gap-4 rounded-xl border p-4 text-sm">
         <span>{rows.length===1 ? "Codex · Credits" : environment+" · "+name+" · Credits"}</span>
-        <span className="tabular-nums" title={balance ?? undefined} data-t3p-credit-balance="">{value}</span>
+        <span className="tabular-nums" title={balance ?? undefined} data-t3p-credit-balance="">{formatCodexCredits(balance)}</span>
       </div>;
     })}
   </section>;

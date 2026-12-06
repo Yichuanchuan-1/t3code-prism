@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {headerAccounts, nativeWeekly} from "./native-weekly.mjs";
+import {headerAccounts, nativeQuotaEntries, nativeWeekly} from "./native-weekly.mjs";
 import {codexCreditBalance} from "./codex-credits.mjs";
 import {readQuotas, createQuotaReader, historical, weekly, balance, percent, detailedPercent} from "./quotas.mjs";
 
@@ -15,6 +15,19 @@ test("Codex spendable credits preserve decimals and distinguish zero, unlimited,
     assert.equal(codexCreditBalance(value),null);
 });
 const second=provider("antigravity","antigravity_2",{displayName:"Antigravity2"});
+
+test("native popup uses distinct Gemini and Claude/GPT windows and keeps Codex Credits with its account",()=>{
+  const limits={checkedAt:"2026-12-06T00:00:00Z",windows:[
+    win("weekly",82,{id:"3p-weekly"}),win("session",20,{id:"gemini-5h"}),win("weekly",30,{id:"gemini-weekly"})]};
+  const codex=provider("codex","codex",{auth:{status:"authenticated"},
+    usageLimits:{windows:[win("weekly",50,{id:"secondary"})],codexCreditBalance:"123.45"}});
+  const [c,g1,g2]=nativeQuotaEntries([{...second,usageLimits:limits},codex,first]);
+  assert.equal(c.account.credits,"123.45");
+  assert.equal(nativeQuotaEntries([{...codex,auth:{status:"unauthenticated"}}])[0].account.credits,undefined);
+  assert.equal(g1.week,undefined);
+  assert.equal(g2.week.remaining,70);
+  assert.deepEqual(g2.account.windows.slice(0,2).map(w=>w.quotaLabel),["Claude / GPT · 每周","Gemini · 5 小时"]);
+});
 
 test("0.1.14 keeps each native Gemini weekly pool separate from Claude/GPT and the session window",()=>{
   const one={...first,usageLimits:{windows:[win("weekly",10,{id:"3p-weekly"}),win("weekly",100,{id:"gemini-weekly"})]}};

@@ -54,11 +54,12 @@ function TaskRow({row, threadRef, providers, displayTitle = row.title, subtitle,
   const driver = provider?.driver ?? row.driver ?? (matches.length && matches.every(p => p.driver === matches[0].driver) ? matches[0].driver : undefined);
   const badge = Z.createElement(pU, {driver, provider, providerEntries: entries, status: row.phase});
   const state = row.waitLabel || labels[row.phase] || "";
-  const details = [roleLabel && agentModelName(row, provider), roleLabel, subtitle].filter(Boolean).join(" · ");
-  const accessible = [displayTitle, details, state].filter(Boolean).join(" · ");
-  const info = [displayTitle, details, state].filter(Boolean).join("\n");
+  const status = state !== displayTitle && state !== subtitle ? state : "";
+  const details = [roleLabel && agentModelName(row, provider), roleLabel, row.waitLabel && status, subtitle].filter(Boolean).join(" · ");
+  const accessible = [displayTitle, details, !row.waitLabel && status].filter(Boolean).join(" · ");
+  const info = [displayTitle, details, !row.waitLabel && status].filter(Boolean).join("\n");
   const content = <>{badge}<span className="t3s-task-text"><span className="t3s-name">{displayTitle}</span>
-    {details && <span className="t3s-subtitle">{details}</span>}</span>{row.waitLabel && row.waitLabel !== displayTitle && <small>{row.waitLabel}</small>}<Timer row={row}/></>;
+    {details && <span className="t3s-subtitle">{details}</span>}</span><Timer row={row}/></>;
   const props = {className:isSubagent ? "t3s-row t3s-agent-row" : "t3s-row", title:info, "data-phase":row.phase, "data-provider":driver ?? "", "aria-label":accessible};
   if (!remote && !row.local) return <div {...props}>{content}</div>;
   const open = remote ? remote.open : intent => Cp({
@@ -188,6 +189,8 @@ function Summary({host, cwd, more}) {
       !current ? "正在读取会话…" : main?.phase === "completed" ? "本轮已完成，回复见对话。" : "暂无进行中的任务。";
     return <section><Heading tools={more}>会话详情</Heading><p className="t3s-empty">{empty}</p></section>;
   }
+  const results = files.length > 0 && <section><Heading tools={!working && more}>本轮产物</Heading>
+    <ResultRows key={main.key} files={files} threadRef={ref}/></section>;
   return <>
     {workingAgents.length > 0 && <section><Heading tools={more}>进行中的智能体
       {workingAgents.length > 1 && <span className="t3s-count">{workingAgents.length}</span>}</Heading>
@@ -195,10 +198,10 @@ function Summary({host, cwd, more}) {
         <AgentRow key={r.key} row={r} threadRef={ref} providers={providers}/>)}</div></section>}
     {processes.length > 0 && <section><Heading tools={!workingAgents.length && more}>后台任务</Heading>
       <div className="t3s-list">{processes.map(row)}</div></section>}
-    {history.length > 0 && <CompletedAgents rows={history} threadRef={ref} providers={providers} more={!working && more}/>}
-    {recent && recent === main && <section><Heading tools={!working && more}>本轮已完成</Heading>{row(recent)}</section>}
-    {files.length > 0 && <section><Heading tools={!working && !recent && more}>本轮产物</Heading>
-      <ResultRows key={main.key} files={files} threadRef={ref}/></section>}
+    {!working && results}
+    {history.length > 0 && <CompletedAgents rows={history} threadRef={ref} providers={providers} more={!working && !files.length && more}/>}
+    {recent && recent === main && <section><Heading tools={!working && !files.length && more}>本轮已完成</Heading>{row(recent)}</section>}
+    {working && results}
     {stopped && <section><Heading tools={!working && !files.length && !recent && more}>{labels[stopped.phase]}</Heading>{row(stopped)}
       {stopped.phase === "interrupted" && originalLink}</section>}
   </>;
@@ -210,7 +213,7 @@ class NativeFallback extends Z.Component {
   render(){ return this.state.failed ? this.props.native() : this.props.children; }
 }
 
-function Session({host,project,density,renderNative,menuOpen,nativeUsage}) {
+function Session({host,project,density,renderNative,menuOpen}) {
   const [tools,setTools] = Z.useState(false);
   const button = Z.useRef(null), back = Z.useRef(null), restore = Z.useRef(false);
   Z.useLayoutEffect(() => {
@@ -229,7 +232,6 @@ function Session({host,project,density,renderNative,menuOpen,nativeUsage}) {
   return <div className="t3s-details">
     {hasProject && <ProjectHeader name={name} root={root} more={more}/>}
     <Summary host={host} cwd={host.worktreePath || host.gitCwd || root} more={hasProject ? null : more}/>
-    {nativeUsage}
   </div>;
 }
 

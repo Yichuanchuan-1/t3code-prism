@@ -118,8 +118,7 @@ def patch_chat(raw, bridge):
     raw = replace_one(raw, "var aW=(0,Z.memo)", bridge + "\nvar aW=(0,Z.memo)")
     raw = replace_one(raw, "onContextMenu:j,children:M",
         "onContextMenu:j,children:density=>Z.createElement(T3PrismSessionUI.Gate,"
-        "{host:e,project:u,density,renderNative:M,menuOpen:i!==null,"
-        'nativeUsage:n.usage?Z.createElement(OG,{...e.usage,environmentId:e.environmentId}):null})')
+        "{host:e,project:u,density,renderNative:M,menuOpen:i!==null})")
     raw = replace_one(raw, "):Ky=t[778];let qy;", "):Ky=t[778];"
         'if(o==="draft"&&!p)Ky=Z.createElement(Z.Fragment,null,Z.createElement(T3PrismTokenGate,'
         "{environment:Gr.environmentId,providers:ps}),Ky);let qy;")
@@ -134,7 +133,7 @@ def patch_chat(raw, bridge):
         'children:[(0,$.jsx)(aW,{activeThreadEnvironmentId:Gr.environmentId')
     return replace_one(raw,
         "...wg?{onFindInThread:Dg}:{}})]}),(0,$.jsx)(`div`,{className:`relative flex min-h-0 min-w-0 flex-1`",
-        "...wg?{onFindInThread:Dg}:{}}),Z.createElement(T3PrismQuotaUI.Header,{providers:ps}),Z.createElement(T3PrismSlot)]})]}),"
+        "...wg?{onFindInThread:Dg}:{}}),Z.createElement(T3PrismQuotaUI.Header,{providers:ps,environment:Gr.environmentId}),Z.createElement(T3PrismSlot)]})]}),"
         "(0,$.jsx)(`div`,{className:`relative flex min-h-0 min-w-0 flex-1`")
 
 
