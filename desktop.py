@@ -191,7 +191,8 @@ def prepare(state, cfg):
             if not source:
                 return {"mode":"runtime", "installed":current, "adapter_error":"Original archive unavailable"}
     if original == current and not adapter_family(source, original):
-        return {"mode":"runtime", "installed":current}
+        return {"mode":"runtime", "installed":current,
+                "adapter_error":"This T3 build has different integration modules. Only the independent quota component is available."}
     if source != live and filehash(source) != original:
         return {"mode":"runtime", "installed":current}
     try:

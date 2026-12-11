@@ -106,7 +106,8 @@ setTimeout(() => app.quit(), 20000);
             state.mkdir()
             live.parent.mkdir()
             cfg = {"exe":str(root / "T3 Code.exe"), "package":str(ROOT), "node":shutil.which("node")}
-            for version in ("013", "014"):
+            versions = ("013", "014", "015") if os.getenv("PRISM_STOCK_015") else ("013", "014")
+            for version in versions:
                 stock = Path(os.environ["PRISM_STOCK_" + version])
                 shutil.copyfile(stock, live)
                 result = prepare(state, cfg)

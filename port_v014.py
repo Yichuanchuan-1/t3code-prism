@@ -5,8 +5,10 @@ from pathlib import Path
 import re
 import runpy
 import subprocess
+import sys
 
 from build import BASE, ROOT, catalog, extract, replace_one, sha, write_archive
+from host_contract import CHUNK_NAME
 
 CHAT = "ThreadRouteView-DndkhCBu.js"
 MARKDOWN = "ChatMarkdown-DFccdeDB.js"
@@ -66,27 +68,27 @@ def bundle(esbuild, entry, output, global_name=None):
     return output.read_text("utf-8")
 
 
-def bridge_text(module_name, home, details, quota_header):
+def bridge_text(module_name, home, details, quota_header, *, host=None):
     module_import = "./" + module_name
     native = source("native-bridge.js").replace("__PRISM_MODULE__", module_import)
     native = replace_one(native, "{environment, ids}", "{environment, ids, connected}")
     native = replace_one(native, '  const connected=V(Zp.statusAtom(environment))==="live";\n', "")
-    native = replace_one(native, "V(Tw.sessionGenerationAtom(environment))", "wt(dE.sessionGenerationAtom(environment))")
+    native = replace_one(native, "V(Tw.sessionGenerationAtom(environment))", "V(t3Catalog.sessionGenerationAtom(environment))")
     native = replace_one(native, "environment:p.environment,active:p.active", "nativeQuotas:true,environment:p.environment,active:p.active")
     native = replace_one(native, "p.environment && !p.working", "p.environment && p.connected && !p.working")
     native = replace_one(native, "environment:p.environment,ids:", "environment:p.environment,connected:p.connected,ids:")
-    native = rename_identifiers(native, {"ls": "Sf", "Xs": "Cf", "Fp": "Q_"})
+    native = rename_identifiers(native, host.NATIVE if host else {"V": "wt", "t3Catalog": "dE", "ls": "Sf", "Xs": "Cf", "Fp": "Q_"})
 
-    home_bridge = rename_identifiers(source("home-token-bridge.js"), {
+    home_bridge = rename_identifiers(source("home-token-bridge.js"), host.HOME if host else {
         "ls": "Sf", "V": "wt", "Fp": "Q_", "Bm": "pd"})
     home_bridge = replace_one(home_bridge,
         "quota:{environment,providers,sources,active,model}});",
-        'quota:{environment,providers,sources,active,model},quotaLink:Z.createElement(Fl,'
+        'quota:{environment,providers,sources,active,model},quotaLink:Z.createElement(' + (host.LINK if host else 'Fl') + ','
         '{to:"/usage",hash:"limits",className:"ag-cs-home-tab"},"模型配额")});')
 
-    picker = rename_identifiers(source("picker-bridge.js"), {"qb": "bC", "Gn": "Ot", "Xz": "rH"})
+    picker = rename_identifiers(source("picker-bridge.js"), host.EFFORT if host else {"qb": "bC", "Gn": "Ot", "Xz": "rH"})
     picker = picker.replace("__PRISM_MODULE__", module_import)
-    bindings = {
+    bindings = host.SESSION if host else {
         "Zo": "t3PrismNavigate", "$b": "kb", "uw": "zb", "kn": "t3PrismProviderEntries", "pU": "iK",
         "Cp": "B_", "Ur": "A", "nm": "t3PrismParams", "gs": "t3PrismQuietThread",
         "Rt": "t3PrismRunless", "mm": "Wc", "Vx": "t3PrismFolderIcon",
@@ -98,7 +100,7 @@ def bridge_text(module_name, home, details, quota_header):
     # Keep the compiled component's local identifiers in their own lexical scope.
     session = ("const T3PrismSessionUI = (function(" + ",".join(bindings) + "){\n"
                + details + "\nreturn T3PrismSessionUI;\n})(" + ",".join(bindings.values()) + ");")
-    return "\n".join([
+    imports = host.IMPORTS if host else [
         'import {St as t3PrismAggregateUsage,Km as t3PrismNavigate,'
         'au as t3PrismQuietThread,_u as t3PrismRelated,iu as t3PrismProjects,xu as t3PrismSyncStatus} '
         'from "./issuePresentation-B5GmOMfm.js";',
@@ -106,7 +108,9 @@ def bridge_text(module_name, home, details, quota_header):
         'Ll as t3PrismAgentTitle} from "./button-Dbe1jNP_.js";',
         'import {F as t3PrismProviders} from "./useSettings-BnnnTP3X.js";',
         'import {t as t3PrismFolderIcon} from "./folder-open-DLB9RWog.js";',
-        'import {t3PrismResultLinks,t3PrismResultFile} from "./' + MARKDOWN + '";',
+    ]
+    return "\n".join([*imports,
+        'import {t3PrismResultLinks,t3PrismResultFile} from "./' + (host.MARKDOWN if host else MARKDOWN) + '";',
         'const t3PrismParams = ref => ({environmentId:ref.environmentId,threadId:ref.threadId});',
         'const t3PrismFocusThread = () => document.querySelector(\'[data-workspace-area="conversation"]\')?.focus();',
         native, home, home_bridge, picker,
@@ -154,10 +158,62 @@ def patch_shell(raw):
         '"data-t3p-project":a?void 0:e.projectDisplayName,"data-testid":a?`sidebar-row-folder`:`sidebar-row-slim`')
 
 
-def build_v014(esbuild, archive, output, original_hash):
+def patch_picker(raw):
+    picker = replace_one(raw,
+        "hideIndicator:f,selectedFill:p,index:m,value:h,disabled:g,className:v,children:[l,T,z]",
+        '"data-t3p-model":e.slug,hideIndicator:f,selectedFill:p,index:m,value:h,disabled:g,className:v,children:[l,T,z]')
+    picker = replace_one(picker, "value:{modelLabel:P},children:", "value:{modelLabel:P,prismModel:e.model},children:")
+    return picker
+
+
+def patch_usage(raw):
+    return replace_one(raw, "(0,Z.useState)(ur)",
+        '(0,Z.useState)(()=>{const prefs=ur();return location.hash==="#limits"?{...prefs,metric:"limits"}:prefs})')
+
+
+def patch_dialog(raw, credit_ui):
+    dialog = replace_one(raw, "function Ft(e){",
+                         credit_ui + "\nfunction Ft(e){")
+    dialog = replace_one(dialog, "(0,Q.jsx)(yt,{presentations:f,now:i})",
+        '(0,Q.jsxs)("div",{className:"flex flex-col gap-4",children:['
+        '(0,Q.jsx)(T3PrismCreditUI.CreditDetails,{presentations:f}),(0,Q.jsx)(yt,{presentations:f,now:i})]})')
+    return dialog
+
+
+def patch_network(raw, contract):
+    network = replace_one(raw, "modelFilter:y(x0)}),Wge=",
+                          "modelFilter:y(x0),prismStudio:y(C)}),Wge=")
+    network = replace_one(network, "accessRequests:y(qk(Wge))}),Gge=",
+        "accessRequests:y(qk(Wge)),prismStudio:y(" + contract["schema"](True) + ")}),Gge=")
+    return replace_one(network, "zeroSpendCap:y(C),credentialFingerprint:",
+                                  "zeroSpendCap:y(C),codexCreditBalance:y(z),credentialFingerprint:")
+
+
+def patch_backend(read, contract):
+    changes = {}
+    model = "apps/server/dist/model-DwEZ5ReU.mjs"
+    server = "apps/server/dist/server-CV2AG1xJ.mjs"
+    model_text = replace_one(read(model), "zeroSpendCap: optional(Boolean$1),",
+                             "zeroSpendCap: optional(Boolean$1),\n\tcodexCreditBalance: optional(TrimmedNonEmptyString),")
+    changes[model] = contract["patch_contract"](model_text, False, replace_one).encode()
+    changes[server] = contract["patch_server"](read(server), replace_one).encode()
+    layer = "apps/server/dist/runtimeLayer-CG43C1Kr.mjs"
+    changes[layer] = patch_codex_credits(read(layer)).encode()
+    return changes
+
+
+MARKDOWN_ALIASES = {"Bf": "Nf", "Gg": "Cg", "__": "Qg", "Rg": "gg", "y_": "e_", "Al": "mr"}
+
+
+def build_adapter(esbuild, archive, output, original_hash, host=None):
+    profile = host or sys.modules[__name__]
     tree, offset = catalog(archive)
     asset = BASE + "assets/"
-    read = lambda path: extract(archive, tree, offset, path).decode("utf-8")
+    paths = host.compatible_modules(archive, tree, offset) if host else {}
+    if paths is None:
+        raise ValueError("The installed T3 modules no longer match the verified adapter")
+    def read(path):
+        return extract(archive, tree, offset, paths.get(path, path)).decode("utf-8")
     changes = {}
     html_path = BASE + "index.html"
     html = read(html_path)
@@ -176,8 +232,9 @@ def build_v014(esbuild, archive, output, original_hash):
         return name
 
     def overlay(original, content):
+        original = Path(paths.get(asset + original, original)).name
         assert "/assets/" + original not in imports
-        name = put(original.rsplit("-", 1)[0] + "-Prism", "js", content)
+        name = put(CHUNK_NAME.fullmatch(original)[1] + "-Prism", "js", content)
         imports["/assets/" + original] = "/assets/" + name
         return name
 
@@ -186,33 +243,20 @@ def build_v014(esbuild, archive, output, original_hash):
     home = bundle(esbuild, "home-token-view.jsx", output / "token-home.js", "T3PrismTokenUI")
     details = bundle(esbuild, "session-details.jsx", output / "session-ui.js", "T3PrismSessionUI")
     quota_header = bundle(esbuild, "native-quota-header.jsx", output / "quota-header.js", "T3PrismQuotaUI")
-    chat = overlay(CHAT, patch_chat(read(asset + CHAT), bridge_text(module, home, details, quota_header)))
-    markdown = rename_identifiers(source("session-file-links.js"),
-        {"Bf": "Nf", "Gg": "Cg", "__": "Qg", "Rg": "gg", "y_": "e_", "Al": "mr"})
-    overlay(MARKDOWN, read(asset + MARKDOWN) + "\n" + markdown)
-    picker = replace_one(read(asset + PICKER),
-        "hideIndicator:f,selectedFill:p,index:m,value:h,disabled:g,className:v,children:[l,T,z]",
-        '"data-t3p-model":e.slug,hideIndicator:f,selectedFill:p,index:m,value:h,disabled:g,className:v,children:[l,T,z]')
-    picker = replace_one(picker, "value:{modelLabel:P},children:", "value:{modelLabel:P,prismModel:e.model},children:")
-    overlay(PICKER, picker)
-    overlay(SHELL, source("sidebar-bridge.js") + "\n" + patch_shell(read(asset + SHELL)))
-    overlay(USAGE, replace_one(read(asset + USAGE), "(0,Z.useState)(ur)",
-        '(0,Z.useState)(()=>{const prefs=ur();return location.hash==="#limits"?{...prefs,metric:"limits"}:prefs})'))
+    bridge = bridge_text(module, home, details, quota_header, host=host)
+    for original, actual in paths.items():
+        if original != actual and original.startswith(asset):
+            bridge = bridge.replace('"./' + Path(original).name + '"', '"./' + Path(actual).name + '"')
+    chat = overlay(profile.CHAT, profile.patch_chat(read(asset + profile.CHAT), bridge))
+    markdown = rename_identifiers(source("session-file-links.js"), profile.MARKDOWN_ALIASES)
+    overlay(profile.MARKDOWN, read(asset + profile.MARKDOWN) + "\n" + markdown)
+    overlay(profile.PICKER, profile.patch_picker(read(asset + profile.PICKER)))
+    overlay(profile.SHELL, source("sidebar-bridge.js") + "\n" + profile.patch_shell(read(asset + profile.SHELL)))
+    overlay(profile.USAGE, profile.patch_usage(read(asset + profile.USAGE)))
     credit_ui = bundle(esbuild, "credit-details.jsx", output / "credit-details.js", "T3PrismCreditUI")
-    dialog = replace_one(read(asset + USAGE_DIALOG), "function Ft(e){",
-                         credit_ui + "\nfunction Ft(e){")
-    dialog = replace_one(dialog, "(0,Q.jsx)(yt,{presentations:f,now:i})",
-        '(0,Q.jsxs)("div",{className:"flex flex-col gap-4",children:['
-        '(0,Q.jsx)(T3PrismCreditUI.CreditDetails,{presentations:f}),(0,Q.jsx)(yt,{presentations:f,now:i})]})')
-    overlay(USAGE_DIALOG, dialog)
-
+    overlay(profile.USAGE_DIALOG, profile.patch_dialog(read(asset + profile.USAGE_DIALOG), credit_ui))
     contract = runpy.run_path(str(ROOT / "home-contract.py"))
-    network = replace_one(read(asset + CONTRACT), "modelFilter:y(x0)}),Wge=",
-                          "modelFilter:y(x0),prismStudio:y(C)}),Wge=")
-    network = replace_one(network, "accessRequests:y(qk(Wge))}),Gge=",
-        "accessRequests:y(qk(Wge)),prismStudio:y(" + contract["schema"](True) + ")}),Gge=")
-    overlay(CONTRACT, replace_one(network, "zeroSpendCap:y(C),credentialFingerprint:",
-                                  "zeroSpendCap:y(C),codexCreditBalance:y(z),credentialFingerprint:"))
+    overlay(profile.CONTRACT, profile.patch_network(read(asset + profile.CONTRACT), contract))
 
     dock = source("conversation-dock.css")
     for mode in ("light", "dark"):
@@ -225,12 +269,6 @@ def build_v014(esbuild, archive, output, original_hash):
     style = put("prism-shell", "css", "\n".join([source("sidebar-appearance.css"), dock, source("session-details.css"), studio_layout]))
     html = html[:match.start(1)] + json.dumps(mapping, separators=(",", ":")) + html[match.end(1):]
     changes[html_path] = replace_one(html, "</head>", '<link rel="stylesheet" href="/assets/' + style + '">\n  </head>').encode()
-    model = "apps/server/dist/model-DwEZ5ReU.mjs"
-    server = "apps/server/dist/server-CV2AG1xJ.mjs"
-    model_text = replace_one(read(model), "zeroSpendCap: optional(Boolean$1),",
-                             "zeroSpendCap: optional(Boolean$1),\n\tcodexCreditBalance: optional(TrimmedNonEmptyString),")
-    changes[model] = contract["patch_contract"](model_text, False, replace_one).encode()
-    changes[server] = contract["patch_server"](read(server), replace_one).encode()
-    layer = "apps/server/dist/runtimeLayer-CG43C1Kr.mjs"
-    changes[layer] = patch_codex_credits(read(layer)).encode()
-    write_archive(archive, output, tree, offset, changes, {html_path, model, server, layer}, original_hash, module, chat)
+    backend = {paths.get(path, path): data for path, data in profile.patch_backend(read, contract).items()}
+    changes.update(backend)
+    write_archive(archive, output, tree, offset, changes, {html_path, *backend}, original_hash, module, chat)

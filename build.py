@@ -20,20 +20,29 @@ SUPPORTED_BASES = {
     "ec0da87fe24a356e14796c2fc7adab4c82003578fb98c48c5ca69238b85b091c",
 }
 BASE_014 = "c4f39ab47fbef6984e504ccddbdeb40d85e00d9b3464bb0d9265e172df6b2836"
-SUPPORTED_BASES.add(BASE_014)
+BASE_015 = "e0c9ff753abdf81218420c8986fda712ac1501a7c69c26bbd10639d539e93c56"
+SUPPORTED_BASES.update((BASE_014, BASE_015))
 
 def adapter_family(archive, digest):
     if digest in SUPPORTED_BASES:
-        return "0.1.14" if digest == BASE_014 else "0.1.13"
+        return {BASE_015:"0.1.15", BASE_014:"0.1.14"}.get(digest, "0.1.13")
     from host_contract import code_digest
     try:
-        signature = code_digest(archive, *catalog(archive))
+        tree, offset = catalog(archive)
+        signature = code_digest(archive, tree, offset)
+        known = {
+            "5257c19ff729df05cd57bb77dd618b01f67132ced76a0dfd691f8e5982da8767":"0.1.13",
+            "1b5efffcbbe885e7d63e3bcc09daaf772f5163322d7810ab2af3fd2bf9fce05a":"0.1.14",
+            "e5c9cc12f1ad08be0c65e09ae48e75650bbfee4be33764bf906337bc2d10bad7":"0.1.15",
+        }.get(signature)
+        if known:
+            return known
+        from port_v015 import compatible_modules
+        if compatible_modules(archive, tree, offset):
+            return "0.1.15"
     except (KeyError, TypeError, ValueError, AssertionError, struct.error):
         return None
-    return {
-        "5257c19ff729df05cd57bb77dd618b01f67132ced76a0dfd691f8e5982da8767":"0.1.13",
-        "1b5efffcbbe885e7d63e3bcc09daaf772f5163322d7810ab2af3fd2bf9fce05a":"0.1.14",
-    }.get(signature)
+    return None
 def sha(data):return hashlib.sha256(data).hexdigest()
 def filehash(p):
     with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
@@ -58,13 +67,14 @@ def build(esbuild, LIVE, OUTPUT):
     original_hash = filehash(LIVE)
     family = adapter_family(LIVE, original_hash)
     if not family:
-        raise ValueError("Unsupported base. Use a verified Windows x64 T3 Code 0.1.13 or 0.1.14 server.asar.")
+        raise ValueError("Unsupported base. Use a verified Windows x64 T3 Code 0.1.13, 0.1.14 or 0.1.15 server.asar.")
     if LIVE.resolve() in {(OUTPUT / name).resolve() for name in ("server.prism.asar", "server.prism.building")}:
         raise ValueError("The source archive must be outside the generated archive paths.")
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    if family == "0.1.14":
-        from port_v014 import build_v014
-        return build_v014(esbuild, LIVE, OUTPUT, original_hash)
+    if family in {"0.1.14", "0.1.15"}:
+        from port_v014 import build_adapter
+        import port_v015
+        return build_adapter(esbuild, LIVE, OUTPUT, original_hash, port_v015 if family == "0.1.15" else None)
     module=OUTPUT/"runtime.mjs"
     subprocess.run(["node",str(esbuild),str(ROOT/"runtime.mjs"),"--bundle","--platform=browser","--format=esm",
                     "--target=chrome125","--loader:.css=text","--minify","--legal-comments=inline",

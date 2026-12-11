@@ -9,9 +9,9 @@ USAGE = dict(project="text", day="text", provider="text", model="text",
              output="count", cached="count", cacheInput="count")
 
 
-def schema(browser):
-    struct, array, string, number = ("w", "E", "x", "V") if browser else (
-        "Struct", "ArraySchema", "String$1", "NonNegativeInt")
+def schema(browser, names=None):
+    struct, array, string, number = names or (("w", "E", "x", "V") if browser else (
+        "Struct", "ArraySchema", "String$1", "NonNegativeInt"))
     def rows(fields):
         members = ",".join(f"{key}:{string if kind == 'text' else number}" for key, kind in fields.items())
         return f"{array}({struct}({{{members}}}))"
