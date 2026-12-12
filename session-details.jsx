@@ -7,6 +7,8 @@ const labels = {pending:"排队中", running:"运行中", waiting:"等待中", c
 function Sign({kind}) {
   return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {kind === "file" ? <><path d="M14 2.8H6.5A1.5 1.5 0 0 0 5 4.3v15.4a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5M8.8 12.3h6.4M8.8 15.8h4.5"/></> :
+    kind === "copy" ? <><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></> :
+    kind === "copied" ? <path d="m4.5 12.5 5 5 10-11"/> :
     kind === "back" ? <path d="m14.5 6-6 6 6 6"/> :
     <g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.65"/><circle cx="12" cy="12" r="1.65"/><circle cx="19" cy="12" r="1.65"/></g>}
   </svg>;
@@ -104,6 +106,32 @@ function CompletedAgents({rows, threadRef, providers, more}) {
   </section>;
 }
 
+function CopyPath({path,label}) {
+  const [state,setState] = Z.useState("");
+  Z.useEffect(() => {
+    if (!state) return;
+    const timer = setTimeout(() => setState(""),state === "copied" ? 1800 : 5000);
+    return () => clearTimeout(timer);
+  }, [state]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(path);
+      setState("copied");
+    } catch {
+      setState("failed");
+    }
+  }
+  const message = state === "copied" ? "路径已复制" : state === "failed" ? "复制失败，可手动复制下方路径" : "";
+  return <>
+    <button className="t3s-copy" type="button" title={message || label} aria-label={label}
+      data-copied={state === "copied" || undefined} onClick={copy}>
+      <Sign kind={state === "copied" ? "copied" : "copy"}/>
+    </button>
+    <span role="status" className={state === "failed" ? "t3s-copy-error" : "t3s-copy-status"}>{message}
+      {state === "failed" && <span dir="ltr">{path}</span>}</span>
+  </>;
+}
+
 function ResultRows({files, threadRef}) {
   const [expanded, setExpanded] = Z.useState(false);
   const visible = expanded ? files : files.slice(0,3);
@@ -113,8 +141,11 @@ function ResultRows({files, threadRef}) {
       if (f.attachment) store.openAttachment(threadRef, f.attachment);
       else store.openFile(threadRef, f.path, f.line);
     };
-    return <button className="t3s-row t3s-file" type="button" title={f.path || f.name} key={f.path || f.attachment.id}
-      onClick={open}><Sign kind="file"/><span className="t3s-name">{f.name}</span></button>;
+    return <div className="t3s-file-actions" key={f.path || f.attachment.id}>
+      <button className="t3s-row t3s-file" type="button" title={f.path || f.name}
+        onClick={open}><Sign kind="file"/><span className="t3s-name">{f.name}</span></button>
+      {f.path && <CopyPath path={f.path} label={"复制 " + f.name + " 路径"}/>}
+    </div>;
   })}</div>
   {files.length > 3 && <button className="t3s-expand" type="button" onClick={() => setExpanded(v => !v)} aria-expanded={expanded}>
     {expanded ? "收起" : "查看全部 " + files.length + " 个文件"}</button>}</>;
@@ -129,8 +160,11 @@ function ProjectHeader({name, root, more}) {
     <Vx className="t3s-folder-icon" aria-hidden="true"/>
     <h2 className="t3s-project-name" title={name} dir="auto">{name || "项目根目录"}</h2>
     {more}
-    {root && <p className="t3s-project-path" aria-label={"项目根目录 " + root} title={root} dir="ltr">{root.split(/(?<=[\\/])/u).map((part,i) =>
-      <Z.Fragment key={i}>{i > 0 && <wbr/>}{part}</Z.Fragment>)}</p>}
+    {root && <div className="t3s-root-actions">
+      <p className="t3s-project-path" aria-label={"项目根目录 " + root} title={root} dir="ltr">{root.split(/(?<=[\\/])/u).map((part,i) =>
+        <Z.Fragment key={i}>{i > 0 && <wbr/>}{part}</Z.Fragment>)}</p>
+      <CopyPath key={root} path={root} label="复制项目根目录"/>
+    </div>}
   </header>;
 }
 

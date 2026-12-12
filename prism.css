@@ -23,16 +23,23 @@
 .t3p-quota-trigger:hover,.t3p-detail-trigger:hover,.t3p-close:hover,.t3p-quotas [aria-expanded=true] {background:color-mix(in srgb,var(--p-ink) 8%,transparent)}
 :is(.t3p-quota-trigger,.t3p-detail-trigger,.t3p-close):focus-visible {outline:2px solid var(--ring,#83acde);outline-offset:1px}
 .t3p-quota-popover {
-  position:fixed;inset:auto;margin:0;width:min(354px,calc(100vw - 16px));overflow:auto;overscroll-behavior:contain;
+  position:fixed;inset:auto;margin:0;width:min(368px,calc(100vw - 16px));overflow:auto;overscroll-behavior:contain;
   box-sizing:border-box;padding:12px;border:1px solid var(--p-edge);border-radius:14px;background:var(--p-base);
   background-image:linear-gradient(120deg,color-mix(in srgb,var(--p-ink) 4%,transparent),transparent 30%);
   box-shadow:inset 0 1px color-mix(in srgb,white 12%,transparent),0 14px 46px -15px #0009;
   font:inherit;font-size:12px;line-height:1.4
 }
-.t3p-popup-heading {display:flex;align-items:center;justify-content:space-between;padding:0 3px 8px}
+.t3p-quota-popover:popover-open {display:flex;flex-direction:column;container-type:inline-size}
+.t3p-popup-heading {display:flex;flex:none;align-items:center;gap:8px;padding:0 1px 9px 3px}
 .t3p-popup-heading h2 {margin:0;font-size:15px;line-height:1.45;font-weight:650;letter-spacing:.015em}
-.t3p-close {display:grid;place-items:center;width:25px;height:25px;padding:0;border-radius:6px;font:19px/1 system-ui;color:var(--p-muted)}
-.t3p-quota-list {display:grid;gap:6px}
+.t3p-close {display:grid;place-items:center;width:25px;height:25px;padding:0;border-radius:6px;font:19px/1 system-ui;color:var(--p-muted);margin-left:auto}
+.t3p-time-mode {display:flex;margin-left:auto;padding:2px;gap:2px;border-radius:7px;background:color-mix(in srgb,var(--p-ink) 6%,transparent)}
+.t3p-time-mode:not([hidden]) + .t3p-close {margin-left:0}
+.t3p-time-mode button,.t3p-refresh {cursor:pointer;color:var(--p-muted);background:transparent;border:0;border-radius:5px;font:inherit;font-size:11px;padding:3px 8px}
+.t3p-time-mode button[aria-pressed=true] {color:var(--p-ink);background:var(--p-base);box-shadow:0 1px 3px #0002}
+.t3p-quota-popover :is(button,summary):focus-visible {outline:2px solid var(--ring,#83acde);outline-offset:-2px}
+.t3p-quota-list {display:flex;flex-direction:column;gap:7px;min-height:60px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.t3p-quota-list>* {flex:none}
 .t3p-quota-card {min-width:0;padding:9px 11px 8px;border:1px solid var(--p-edge);border-radius:9px;background:color-mix(in srgb,var(--p-ink) 2.6%,var(--p-base))}
 .t3p-quota-card[data-selected] {border-color:color-mix(in srgb,var(--p-color) 55%,var(--p-edge));background:color-mix(in srgb,var(--p-color) 5%,var(--p-base))}
 .t3p-card-heading {display:flex;align-items:baseline;gap:7px;min-width:0}
@@ -42,10 +49,26 @@
 .t3p-week-value {margin-inline-start:auto;flex:none;font-size:18px;font-weight:640;line-height:1.3;letter-spacing:-.035em}
 .t3p-track {height:4px;margin:6px 0 5px;border-radius:4px;background:var(--p-edge);overflow:hidden}
 .t3p-track>i {display:block;height:100%;border-radius:inherit;background:var(--p-color)}
-.t3p-week-note,.t3p-meta,.t3p-source-time {color:var(--p-muted);font-size:11px}
-.t3p-week-note {display:flex;justify-content:space-between;gap:8px}
+.t3p-week-note,.t3p-meta,.t3p-no-accounts {color:var(--p-muted);font-size:11px}
+.t3p-week-note,.t3p-card-footer {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:3px 8px}
+.t3p-card-footer {margin-top:5px}
+.t3p-refresh {color:var(--p-color);font-weight:550;margin-inline:-5px;padding:3px 5px}
+.t3p-refresh:not([aria-disabled=true]):hover {background:color-mix(in srgb,var(--p-color) 9%,transparent)}
+.t3p-refresh[aria-disabled=true] {color:var(--p-muted);cursor:progress}
+.t3p-no-accounts {padding:8px 3px}
+.t3p-feedback {position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden;white-space:nowrap}
+.t3p-plugin {flex:none;margin:9px 3px 0;font-size:11px;color:var(--p-muted)}
+.t3p-plugin summary,.t3p-plugin-info>div {display:flex;align-items:center;gap:6px}
+.t3p-plugin summary {cursor:pointer;list-style:none;min-height:19px;flex-wrap:wrap}
+.t3p-plugin summary>span+span,.t3p-plugin-info>div>span+span {margin-inline-start:auto}
+.t3p-plugin summary::after {content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-3px 3px 0 1px}
+.t3p-plugin[open] summary::after {transform:rotate(225deg);margin-top:3px}
+.t3p-plugin summary:hover,.t3p-plugin[open] summary {color:var(--p-ink)}
+.t3p-plugin-info {margin-top:6px;padding:7px 0 1px;border-top:1px solid var(--p-edge);line-height:1.8}
+.t3p-plugin[data-limited] summary>span+span {color:light-dark(#8e5d18,#ebbc73)}
 .t3p-small-window {display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 6px;border-top:1px solid var(--p-edge);margin-top:6px;padding-top:5px;font-size:11px}
-.t3p-small-window>strong {font-weight:600}.t3p-small-window>small {margin-inline-start:auto}
+.t3p-small-window>strong {font-weight:600}.t3p-small-window>time {margin-inline-start:auto}
+.t3p-small-window>span {overflow-wrap:anywhere}
 .t3p-credits {justify-content:space-between}
 [data-chat-header] > [data-t3p-quota-layout] {pointer-events:auto}
 /* The quota slot already reserves the native buttons' space at the end of this row. */
@@ -57,8 +80,15 @@
 [data-t3p-quota-layout=rings] :is(.t3p-ring-label,.t3p-ring-short,.t3p-detail-trigger) {display:none}
 [data-t3p-quota-layout=summary] .t3p-quota-trigger {display:none}
 [data-t3p-quota-layout=summary] .t3p-detail-trigger {display:inline-flex}
-.t3p-notice {display:block;margin:4px 0 0}
-.t3p-source-time {margin:8px 3px 0}
+.t3p-quotas[data-empty] .t3p-detail-trigger {display:inline-flex;margin:0;border:0;border-radius:5px}
+@container (max-width:242px) {
+  .t3p-popup-heading {flex-wrap:wrap}
+  .t3p-time-mode {order:1;margin-left:0}
+  .t3p-time-mode:not([hidden]) + .t3p-close {margin-left:auto}
+  .t3p-account-name {display:none}
+  .t3p-small-window>time {width:100%}
+  .t3p-plugin summary>span+span {margin-left:0}
+}
 /* The interactive field belongs to the empty draft. It never paints behind a message. */
 [data-t3p-home][data-workspace-area="conversation"] {
   isolation:isolate;--ag-cs-ripple-ink:#556682;--ag-cs-ripple-wave:#2563eb;

@@ -13,8 +13,23 @@
   min-width:0; margin:0; overflow-wrap:anywhere;
   font-size:.875rem; font-weight:600; line-height:1.4;
 }
+.t3s-root-actions,.t3s-file-actions {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; min-width:0;
+}
+.t3s-root-actions { grid-column:2/-1; }
+.t3s-file-actions { padding-inline-end:.13rem; }
+.t3s-copy {
+  display:grid; place-items:center; width:1.65rem; height:1.65rem; border:0; border-radius:.4rem;
+  color:var(--muted-foreground); background:transparent;
+}
+.t3s-copy svg { width:.9rem; height:.9rem; }
+.t3s-copy:hover { background:var(--accent); color:var(--accent-foreground); }
+.t3s-copy[data-copied] { color:light-dark(#087970,#76d8c8); }
+.t3s-copy-status { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+.t3s-copy-error { grid-column:1/-1; font-size:.75rem; color:var(--muted-foreground); }
+.t3s-copy-error span { display:block; user-select:all; overflow-wrap:anywhere; color:var(--foreground); }
 .t3s-project-path {
-  grid-column:2/-1; min-width:0; margin:0; padding-inline-end:.4rem;
+  min-width:0; margin:0; padding-inline-end:.4rem;
   color:var(--muted-foreground); font-size:.75rem; line-height:1.45; text-align:start;
   overflow-wrap:anywhere; white-space:pre-wrap; user-select:text; cursor:text;
 }

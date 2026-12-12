@@ -53,7 +53,8 @@ export function startDesktopQuota() {
   const active = Symbol.for("t3code-prism.desktop-quota");
   if (window[active]) return;
   window[active] = true;
-  let slot, popup, sheet, previous, route, frame;
+  const noProviders = [];
+  let slot, popup, sheet, previous, route, frame, timer;
   const reset = () => {
     popup?.destroy();
     slot?.remove();
@@ -62,6 +63,7 @@ export function startDesktopQuota() {
   };
   function sync() {
     frame = 0;
+    clearTimeout(timer);
     const target = [...document.querySelectorAll(mainHeaderSelector)].find(header =>
       !header.closest('[data-workspace-area="panel"],[data-side-chat-pane]'));
     const column = target?.parentElement;
@@ -70,8 +72,10 @@ export function startDesktopQuota() {
       reset();
       return;
     }
-    const providers = currentProviders(column);
-    if (!providers) { reset(); return; }
+    // Only the independent reader needs to watch for provider updates in the committed tree.
+    // The integrated header already subscribes to T3's provider stream.
+    timer = setTimeout(queue, 1500);
+    const providers = currentProviders(column) ?? noProviders;
     if (route !== location.pathname || slot?.parentNode !== target) reset();
     route = location.pathname;
     if (!slot) {
@@ -87,7 +91,7 @@ export function startDesktopQuota() {
     previous = providers;
   }
   const queue = () => { if (!frame && !document.hidden) frame = requestAnimationFrame(sync); };
-  const anchors = mainHeaderSelector + ",[data-chat-column],[data-t3-prism-slot]:not([data-prism-independent])";
+  const anchors = mainHeaderSelector + ",[data-chat-column],[data-t3-prism-slot]:not([data-prism-independent]),.t3p-quotas";
   const observer = new MutationObserver(changes => {
     for (const c of changes) {
       if (c.type === "attributes" || [...c.addedNodes,...c.removedNodes].some(n =>
@@ -97,11 +101,10 @@ export function startDesktopQuota() {
   observer.observe(document.documentElement, {childList:true,subtree:true,attributes:true,attributeFilter:["data-theme-id"]});
   document.addEventListener("visibilitychange", queue);
   window.addEventListener("popstate", queue);
-  const timer = setInterval(queue, 1500);
   window.addEventListener("pagehide", event => {
     if (event.persisted) return;
     observer.disconnect();
-    clearInterval(timer);
+    clearTimeout(timer);
     cancelAnimationFrame(frame);
     reset();
   }, {once:true});

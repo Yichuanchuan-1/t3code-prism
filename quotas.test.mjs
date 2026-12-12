@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {headerAccounts, nativeQuotaEntries, nativeWeekly} from "./native-weekly.mjs";
 import {codexCreditBalance} from "./codex-credits.mjs";
-import {readQuotas, createQuotaReader, historical, weekly, balance, percent, detailedPercent} from "./quotas.mjs";
+import {readQuotas, createQuotaReader, historical, weekly, balance, percent, detailedPercent, readingAge, resetLabel, resetTime} from "./quotas.mjs";
 
 const win=(kind,usedPercent,extra={})=>({kind,id:kind,label:kind,usedPercent,...extra});
 const provider=(driver,instanceId,options={})=>({driver,instanceId,displayName:instanceId,enabled:true,...options});
@@ -15,6 +15,46 @@ test("Codex spendable credits preserve decimals and distinguish zero, unlimited,
     assert.equal(codexCreditBalance(value),null);
 });
 const second=provider("antigravity","antigravity_2",{displayName:"Antigravity2"});
+
+test("reading age and countdown distinguish a missed reset from a current reading",()=>{
+  const now=Date.UTC(2026,11,12,3);
+  const at=seconds=>new Date(now+seconds*1000).toISOString();
+  assert.equal(readingAge(at(-59),now),"刚刚读取");
+  assert.equal(readingAge(at(-60),now),"1 分钟前读取");
+  assert.equal(readingAge(at(-7200),now),"2 小时前读取");
+  assert.equal(readingAge(at(-86400),now),"1 天前读取");
+  assert.equal(readingAge(undefined,now),"");
+  assert.equal(resetLabel(null,now,false),"");
+  assert.equal(resetLabel(at(0),now,false),"已到重置时间");
+  assert.equal(resetLabel(at(1),now,false),"1 分钟内重置");
+  assert.equal(resetLabel(at(125*60),now,false),"2 小时 5 分钟后重置");
+  assert.equal(resetLabel(at(25*3600),now,false),"1 天 1 小时后重置");
+  assert.equal(resetLabel(at(25*3600),now,true),"重置 "+resetTime(at(25*3600)));
+});
+
+test("manual refresh distinguishes recoverable errors from missing login, access and support",()=>{
+  const limits={windows:[win("weekly",100,{id:"gemini-weekly"})]};
+  const account=extra=>nativeQuotaEntries([{...first,usageLimits:limits,...extra}])[0].account;
+  assert.equal(account({}).canRefresh,true);
+  assert.equal(account({}).windows[0].remaining,0);
+  for (const data of [{installed:false},{auth:{status:"unauthenticated"}},{auth:{action:"signIn"}},
+    {usageLimits:{...limits,needsUsageAccess:true}},{usageLimits:{...limits,unavailable:{reason:"unsupported"}}}]) {
+    const restricted=account(data);
+    assert.equal(restricted.canRefresh,false);
+    assert.equal(restricted.windows.length,0);
+    assert.ok(restricted.notice);
+  }
+  const failed=account({usageLimits:{...limits,unavailable:{reason:"probeFailed"}}});
+  assert.equal(failed.canRefresh,true);
+  assert.equal(failed.windows.length,0);
+  assert.equal(failed.notice,"上次读取失败");
+});
+
+test("Codex session length follows T3 instead of assuming every session lasts five hours",()=>{
+  const windows=[300,60,undefined].map(windowDurationMins=>win("session",1,{id:"primary",label:"Session",windowDurationMins}));
+  const [entry]=nativeQuotaEntries([provider("codex","codex",{usageLimits:{windows}})]);
+  assert.deepEqual(entry.account.windows.map(w=>w.quotaLabel),["5 小时",undefined,undefined]);
+});
 
 test("native popup uses distinct Gemini and Claude/GPT windows and keeps Codex Credits with its account",()=>{
   const limits={checkedAt:"2026-12-06T00:00:00Z",windows:[

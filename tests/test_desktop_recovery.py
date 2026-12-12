@@ -36,10 +36,11 @@ protocol.registerSchemesAsPrivileged([{scheme:"t3code",privileges:{standard:true
 app.whenReady().then(async () => {
   protocol.handle("t3code", () => new Response("<html></html>", {headers:{"content-type":"text/html"}}));
   const w = new BrowserWindow({show:false,webPreferences:{sandbox:true}});
-  const active = () => w.webContents.executeJavaScript("Boolean(document.documentElement.dataset.prismTest)");
+  const active = () => w.webContents.executeJavaScript("document.documentElement.dataset.prismTest || null");
   async function ready() {
     for (let i=0;i<60;i++) {
-      if (await active()) return true;
+      const result = await active();
+      if (result) return result;
       await new Promise(resolve => setTimeout(resolve,100));
     }
     return false;
@@ -66,11 +67,14 @@ setTimeout(() => app.quit(), 20000);
             (resources / "app.asar").write_bytes(struct.pack("<4I",4,padded+8,padded+4,len(header)) +
                                                   header.ljust(padded,b"\0") + body)
             bundle = root / "quota.js"
-            bundle.write_text('var T3PrismDesktop={startDesktopQuota(){document.documentElement.dataset.prismTest="1"}}')
+            subprocess.run(["node", str(ROOT / "node_modules/esbuild/bin/esbuild"),
+                            str(ROOT / "tests/quota-popup.mjs"), "--bundle", "--platform=browser",
+                            "--target=chrome125", "--format=iife", "--global-name=T3PrismDesktop",
+                            "--outfile=" + str(bundle)], check=True)
             config = root / "desktop.json"
             config.write_text(json.dumps({"exe":str(root / exe.name), "state":str(root), "bundle":str(bundle)}))
             subprocess.run(["node", str(ROOT / "desktop-pipe.cjs"), str(config)], check=True, timeout=30)
-            self.assertEqual(json.loads((root / "result.json").read_text()), [True,True,False])
+            self.assertEqual(json.loads((root / "result.json").read_text(encoding="utf-8")), ["ok","ok",None])
 
     def test_vendor_shortcut_update_and_restore(self):
         from win32com.client import Dispatch

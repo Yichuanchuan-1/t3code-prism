@@ -40,10 +40,21 @@ function T3PrismProviderRecovery({environment, ids}) {
   },[allowed,connected,environment,generation,ids,refresh]);
   return null;
 }
+// The native quota header uses the same scoped command as T3's Usage page.
+function t3PrismUseQuotaRefresh(environment) {
+  const allowed=V(Fp.refreshProviders.permissionAtom(environment));
+  const refresh=Xs(Fp.refreshProviders,t3PrismProbeOptions);
+  const {connected}=Z.useContext(t3PrismContext);
+  const refreshOne=Z.useCallback(instanceId=>refresh({
+    environmentId:environment,input:{instanceId,limitsOnly:true,fresh:true}
+  }),[environment,refresh]);
+  return allowed && connected ? refreshOne : null;
+}
 function T3PrismScope(p) {
   const value=Z.useMemo(()=>({environment:p.environment,active:p.active,model:p.model,providers:p.providers,sources:p.sources,
+    connected:p.connected,
     draft:p.draft,thread:p.thread,working:p.working,hasError:p.hasError}),
-    [p.environment,p.active,p.model,p.providers,p.sources,p.draft,p.thread,p.working,p.hasError]);
+    [p.environment,p.active,p.model,p.providers,p.sources,p.connected,p.draft,p.thread,p.working,p.hasError]);
   const failed=Z.useMemo(()=>(p.providers || []).filter(t3PrismNeedsProbe).map(provider=>provider.instanceId).sort(),[p.providers]);
   const recovery=p.environment && !p.working && failed.length ? Z.createElement(T3PrismProviderRecovery,{environment:p.environment,ids:JSON.stringify(failed)}) : null;
   return Z.createElement(t3PrismContext.Provider,{value},p.children,recovery);

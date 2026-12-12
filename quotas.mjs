@@ -23,7 +23,7 @@ function geminiInstanceId(account, providers, source) {
 export function quotaWindows(raw) {
   return (raw || []).filter(w => Number.isFinite(w.usedPercent) && w.usedPercent >= 0 && w.usedPercent <= 100)
     .map(w => ({id: w.id, kind: w.kind, label: w.label || w.id, modelIds: w.modelIds || [],
-      remaining: 100 - w.usedPercent, reset: w.resetsAt || null}));
+      windowDurationMins:w.windowDurationMins, remaining: 100 - w.usedPercent, reset: w.resetsAt || null}));
 }
 
 export function readQuotas(snapshot) {
@@ -176,4 +176,31 @@ export function formatCodexCredits(balance) {
 export function resetTime(time) {
   if (!time || !Number.isFinite(Date.parse(time))) return "";
   return new Intl.DateTimeFormat("zh-CN", {month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(time));
+}
+
+const hour = 60 * minute;
+const day = 24 * hour;
+
+export function readingAge(checked, now) {
+  const elapsed = now - Date.parse(checked);
+  if (!Number.isFinite(elapsed)) return "";
+  if (elapsed < -minute) return "读取于 " + resetTime(checked);
+  if (elapsed < minute) return "刚刚读取";
+  if (elapsed < hour) return Math.floor(elapsed / minute) + " 分钟前读取";
+  if (elapsed < day) return Math.floor(elapsed / hour) + " 小时前读取";
+  return Math.floor(elapsed / day) + " 天前读取";
+}
+
+export function resetLabel(reset, now, absolute) {
+  const remaining = Date.parse(reset) - now;
+  if (!Number.isFinite(remaining)) return "";
+  if (remaining <= 0) return "已到重置时间";
+  if (absolute) return "重置 " + resetTime(reset);
+  if (remaining < minute) return "1 分钟内重置";
+  const minutes = Math.ceil(remaining / minute);
+  const hours = Math.floor(minutes / 60);
+  const parts = hours >= 24
+    ? [Math.floor(hours / 24) + " 天", hours % 24 && hours % 24 + " 小时"]
+    : [hours && hours + " 小时", minutes % 60 && minutes % 60 + " 分钟"];
+  return parts.filter(Boolean).join(" ") + "后重置";
 }

@@ -2,11 +2,19 @@ import {balance, quotaWindows} from "./quotas.mjs";
 
 const byId = new Intl.Collator("en", {numeric:true});
 
-function currentLimits(provider) {
+function quotaIssue(provider) {
   const limits = provider.usageLimits;
-  if (provider.enabled === false || provider.installed === false ||
-      provider.auth?.status === "unauthenticated" || provider.auth?.action ||
-      !limits || limits.unavailable || limits.needsUsageAccess || !Array.isArray(limits.windows)) return null;
+  if (provider.enabled === false || provider.status === "disabled") return "账号已停用";
+  if (provider.installed === false) return "T3 未找到提供方程序";
+  if (provider.auth?.status === "unauthenticated" || provider.auth?.action) return "请在 T3 提供方设置中完成登录";
+  if (limits?.needsUsageAccess) return "请在 T3 用量设置中授权读取额度";
+  if (limits?.unavailable?.reason === "unsupported") return "此账号暂不支持查询额度";
+  return "";
+}
+
+function currentLimits(provider, issue = quotaIssue(provider)) {
+  const limits = provider.usageLimits;
+  if (issue || limits?.unavailable || !Array.isArray(limits?.windows)) return null;
   return limits;
 }
 
@@ -27,7 +35,7 @@ export function headerAccounts(providers) {
     const group = (providers ?? []).filter(p => p.driver === driver)
       .sort((a,b) => byId.compare(a.instanceId,b.instanceId));
     group.forEach((provider,index) => {
-      if (provider.enabled === false) return;
+      if (provider.enabled === false || provider.status === "disabled") return;
       const codex = driver === "codex";
       const name = codex ? (group.length === 1 ? "Codex" : "Codex " + (index + 1)) : "Gemini " + (index + 1);
       entries.push({provider,name,short:codex ? "C" : "G" + (index + 1),
@@ -39,15 +47,21 @@ export function headerAccounts(providers) {
 
 export function nativeQuotaEntries(providers) {
   return headerAccounts(providers).map(({provider,name,short,tone})=>{
-    const limits = currentLimits(provider);
+    const issue = quotaIssue(provider);
+    const limits = currentLimits(provider,issue);
     const windows = quotaWindows(limits?.windows).map(window=>{
-      if (provider.driver === "codex") return window;
+      if (provider.driver === "codex") {
+        return window.kind === "session" && window.windowDurationMins === 300
+          ? {...window,quotaLabel:"5 小时"} : window;
+      }
       const group = window.id.startsWith("gemini-") ? "Gemini" : window.id.startsWith("3p-") ? "Claude / GPT" : "";
       const label = group && window.kind === "weekly" ? group+" · 每周" :
         group && window.id.endsWith("-5h") ? group+" · 5 小时" : window.label;
       return {...window,quotaLabel:label};
     });
     const account = {name:provider.displayName || provider.instanceId,windows,checked:limits?.checkedAt,
+      canRefresh:!issue, failedAt:provider.usageLimits?.unavailable ? provider.usageLimits.checkedAt : undefined,
+      notice:issue || (provider.usageLimits?.unavailable ? "上次读取失败" : ""),
       showCredits:provider.driver === "codex",
       credits:provider.auth?.status === "authenticated" ? limits?.codexCreditBalance : undefined};
     return {key:provider.instanceId,name,short,tone,account,accounts:[account],week:weeklyWindow(provider,windows)};
