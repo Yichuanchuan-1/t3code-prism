@@ -1,4 +1,4 @@
-import {instant, selectRunActivity} from "./session-work.mjs";
+import {instant, pendingAction, selectRunActivity} from "./session-work.mjs";
 
 const phases = {
   preparing: "pending", starting: "pending", queued: "pending", pending: "pending",
@@ -48,14 +48,16 @@ function childState(summary, row) {
   const stamp = live ? (started ?? requested) : finished;
   if (row && !live && row.finished != null && finished != null && finished < row.finished) return;
   // A newer run in a child chat can supersede its parent's last delegation record.
+  if (row && live && stamp && row.started && stamp < row.started) return;
   if (row && phase !== row.phase) {
     if (live && !activeOrder.has(row.phase) && (!stamp || stamp <= (row.finished ?? row.updated ?? 0))) return;
     if (!live && (!finished || finished < Math.max(row.started ?? 0, row.updated ?? 0))) return;
-    if (live && activeOrder.has(row.phase) && stamp && row.started && stamp < row.started) return;
   }
-  const waitLabel = live && (summary.hasPendingApprovals ? "待审批" : summary.hasPendingUserInput ? "待输入" : "");
-  const blocked = live && (waitLabel || summary.pendingRuntimeRequest?.blocking);
-  return {phase: blocked ? "waiting" : phase, started, finished: live ? null : finished, stamp, waitLabel};
+  const action = live ? pendingAction(summary, started ?? requested) : undefined;
+  const blocked = live && (action || summary.blockedOnThreadWait || summary.pendingRuntimeRequest?.blocking);
+  return {phase: blocked ? "waiting" : phase, started, finished: live ? null : finished, stamp, action,
+    waitLabel:live && !action && summary.blockedOnThreadWait ? "等待子线程" : "",
+    stopRequested:summary.latestRunStopRequested || summary.status === "rolled_back", errorClass:summary.lastErrorClass};
 }
 
 // normalized is T3's own subagent/workflow projection. The sidebar also carries newer
@@ -119,7 +121,7 @@ export function collectAgents({threadId, records, normalized, summaries, turnIte
       progress: node.kind === "workflow_agent" ? "" : line(raw.progress),
       local, remote, phase: agentPhase(node.status, finished), runId: raw.runId, agentId: raw.id, nativeId: raw.nativeTaskRef?.nativeId,
       providerId, driver: member ? child?.driver ?? node.driver : raw.driver ?? node.driver,
-      result: node.result ?? (member ? null : raw.result),
+      result: node.result ?? (member ? null : raw.result), stopRequested:raw.status === "rolled_back",
       started: instant(node.startedAt), finished, updated: instant(node.updatedAt),
     };
     add(row);
@@ -138,6 +140,7 @@ export function collectAgents({threadId, records, normalized, summaries, turnIte
           row.model = line(child.modelSelection?.model);
           row.runId = null;
           row.agentId = null;
+          row.stopRequested = false;
           row.result = null;
         }
         if (child.providerInstanceId) {
@@ -150,7 +153,12 @@ export function collectAgents({threadId, records, normalized, summaries, turnIte
       row.finished = activeOrder.has(row.phase) ? null : current.finished ?? row.finished;
       row.updated = Math.max(current.stamp ?? 0, row.updated ?? 0);
     }
-    if (current) row.childRunId = (activeOrder.has(current.phase) ? child.activeRunId : child.latestRunId) ?? null;
+    if (current) {
+      row.childRunId = (activeOrder.has(current.phase) ? child.activeRunId : child.latestRunId) ?? null;
+      row.action = current.action;
+      row.stopRequested = current.stopRequested || row.stopRequested;
+      row.errorClass = current.errorClass;
+    }
     if (current?.waitLabel) row.waitLabel = current.waitLabel;
   }
   const byParent = new Map();
@@ -170,7 +178,8 @@ export function collectAgents({threadId, records, normalized, summaries, turnIte
     add({key: `local/${child.id}`, local: child.id, remote: undefined, title: "子智能体",
       childRunId: activeOrder.has(current.phase) ? child.activeRunId : child.latestRunId,
       model: line(child.modelSelection?.model), driver:child.driver, providerId: child.providerInstanceId ?? child.modelSelection?.instanceId,
-      progress: "", phase: current.phase, waitLabel:current.waitLabel,
+      progress: "", phase: current.phase, waitLabel:current.waitLabel, action:current.action,
+      stopRequested:current.stopRequested, errorClass:current.errorClass,
       started: current.started, finished: current.finished, updated: current.stamp});
   }
   const rows = [];
@@ -191,8 +200,7 @@ export function latestWork(projection, latest, shell) {
   if (!run) return null;
   const reported = phases[run.status];
   const currentShell = run.id && (shell?.activeRunId ?? shell?.latestRunId) === run.id ? shell : null;
-  const blocked = currentShell && (currentShell.blockedOnThreadWait || currentShell.hasPendingApprovals ||
-    currentShell.hasPendingUserInput || (currentShell.pendingRuntimeRequest && currentShell.pendingRuntimeRequest.blocking !== false));
+  const blocked = currentShell && (currentShell.blockedOnThreadWait || currentShell.pendingRuntimeRequest?.blocking);
   const phase = blocked && isActive(reported) ? "waiting" : reported;
   const root = !run.id && projection.nodes.findLast(n => n.kind === "root_turn" && n.runId == null);
   const items = run.id ? projection.turnItems.filter(i => i.runId === run.id) :
@@ -200,31 +208,50 @@ export function latestWork(projection, latest, shell) {
   const message = run.userMessageId && projection.messages?.find(m => m.id === run.userMessageId);
   const delivery = message?.delegatedCompletion;
   const notification = items.find(i => i.type === "notification" && i.source?.kind === "delegated_task");
-  const activity = selectRunActivity(run, phase, items, shell);
+  const activity = selectRunActivity(run, phase, items, shell, projection.runtimeRequests);
   const item = activity.item;
   const providerId = run.providerInstanceId ?? run.modelSelection?.instanceId ?? projection.thread.providerInstanceId;
   const selected = projection.thread.modelSelection;
-  return {key: run.id ?? root?.id ?? projection.thread.id, runId: run.id, phase, title:activity.title,
+  return {key: run.id ?? root?.id ?? projection.thread.id, runId: run.id, phase:activity.action ? "waiting" : phase, title:activity.title,
+    action:activity.action, stopRequested:currentShell?.latestRunStopRequested || run.status === "rolled_back",
+    errorClass:currentShell?.lastErrorClass ?? items.findLast(i => i.type === "error")?.failure?.class,
     previous:activity.previous, activeTool:Boolean(activity.concrete), itemId:item?.id, nativeItemId:item?.nativeItemRef?.nativeId,
     activityStarted:instant(item?.startedAt), activityFinished:instant(item?.completedAt),
     deliveredTasks: delivery?.taskIds ?? notification?.source.taskIds ?? [], parentRunId: delivery?.parentRunId,
     providerId, driver:run.driver ?? run.nativeTurnRef?.driver,
-    waitLabel: isActive(phase) && currentShell?.blockedOnThreadWait ? "等待子线程" : undefined,
+    waitLabel: isActive(phase) && !activity.action && currentShell?.blockedOnThreadWait ? "等待子线程" : undefined,
     model: line(run.executedModel) || line(run.modelSelection?.model) || (selected?.instanceId === providerId ? line(selected?.model) : ""),
     started: instant(run.workStartedAt) ?? instant(run.startedAt), finished: instant(run.completedAt), requested: instant(run.requestedAt), items};
 }
 
+function needsAttention(row, main) {
+  if (row.stopRequested) return false;
+  if (isActive(row.phase)) return Boolean(row.action);
+  if (row.phase !== "failed" && row.phase !== "interrupted") return false;
+  if (row === main) return true;
+  // Historical failures must not follow a conversation into subsequent turns.
+  if (row.agentId && main?.deliveredTasks?.includes(row.agentId)) return true;
+  if (row.runId) return row.runId === main?.runId;
+  const start = main?.requested ?? main?.started;
+  return start != null && row.started != null && row.started >= start;
+}
+
 export function visibleWork(rows, main, now) {
-  const active = rows.filter(row => isActive(row.phase)).sort((a,b) =>
+  const attention = (main ? [main,...rows] : rows).filter(row => needsAttention(row,main));
+  attention.sort((a,b) => Number(!!b.action) - Number(!!a.action) ||
+    (a.action ? (a.action.since ?? a.started ?? Infinity) - (b.action.since ?? b.started ?? Infinity)
+      : (b.finished ?? 0) - (a.finished ?? 0)));
+  const pinned = new Set(attention);
+  const active = rows.filter(row => isActive(row.phase) && !pinned.has(row)).sort((a,b) =>
     Number(Boolean(b.waitLabel)) - Number(Boolean(a.waitLabel)) || (a.started ?? Infinity) - (b.started ?? Infinity) ||
     a.key.localeCompare(b.key));
-  if (main && isActive(main.phase)) active.unshift(main);
+  if (main && isActive(main.phase) && !pinned.has(main)) active.unshift(main);
   const settled = main?.phase === "completed";
   const history = rows.filter(row => row.phase === "completed" && row.finished != null && row.finished <= now)
     .sort((a,b) => b.finished - a.finished || a.key.localeCompare(b.key));
   const recent = history[0] ?? (settled && main.finished != null && main.finished <= now ? main : undefined);
-  const stopped = main && ["failed", "interrupted", "cancelled"].includes(main.phase) ? main : undefined;
-  return {active, history, recent, stopped};
+  const stopped = main && !pinned.has(main) && ["failed", "interrupted", "cancelled"].includes(main.phase) ? main : undefined;
+  return {attention, active, history, recent, stopped};
 }
 
 export function duration(row, now) {

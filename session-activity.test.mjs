@@ -9,6 +9,74 @@ const run = (id, status, start) => ({id, status, ordinal:start, startedAt:start,
 const agent = (id, phase, end) => ({key:id, runId:"last", phase, started:now-20_000, finished:end});
 const file = path => ({name:path.split("/").at(-1), path});
 
+test("review separates human requests from passive waits and removes them once answered", () => {
+  const projection={thread:{id:"root"},runs:[run("last","running",now-9000)],turnItems:[]};
+  const review=extra=>visibleWork([],latestWork(projection,null,{activeRunId:"last",...extra}),now);
+  for (const [kind,expected] of [["command","approval"],["file-change","approval"],["user_input","input"],["auth_refresh","auth"]]) {
+    const state=review({pendingRuntimeRequest:{kind,createdAt:now-1000}});
+    assert.equal(state.attention[0].action.kind,expected);
+    assert.equal(state.attention[0].action.since,now-1000);
+    assert.equal(state.active.length,0);
+  }
+  for (const extra of [{},{blockedOnThreadWait:true},{hasPendingApprovals:true,activeRunId:"old"},
+    {hasPendingApprovals:true,pendingRuntimeRequest:{kind:"command",blocking:false}},
+    {pendingRuntimeRequest:{kind:"command",createdAt:now-10000}},{pendingRuntimeRequest:{kind:"unknown"}}]) {
+    assert.equal(review(extra).attention.length,0);
+    assert.equal(review(extra).active.length,1);
+  }
+});
+
+test("review uses only unresolved, executable requests from the current run", () => {
+  const item={type:"approval_request",runId:"last",requestId:"q",status:"pending",requestKind:"file-change"};
+  const review=(extra,record)=>visibleWork([],latestWork({thread:{id:"root"},runs:[run("last","running",now-9000)],
+    turnItems:[{...item,...extra}],runtimeRequests:record ? [{id:"q",...record}] : []}),now).attention;
+  assert.equal(review({})[0].action.subject,"file-change");
+  assert.equal(review({type:"user_input_request"},{status:"pending"})[0].action.kind,"input");
+  for (const status of ["resolved","cancelled","expired"]) assert.deepEqual(review({},{status}),[]);
+  for (const extra of [{status:"completed"},{runId:"old"},{toolNonExecutionKind:"denied"},{completedAt:now},
+    {type:"user_input_request",questionAnswer:{}}]) assert.deepEqual(review(extra),[]);
+  assert.deepEqual(review({},{status:"pending",responseCapability:{type:"not_resumable"}}),[]);
+});
+
+test("a resolved request wins over a lagging thread summary and a new request can still appear", () => {
+  const projection={thread:{id:"root"},runs:[run("last","running",now-9000)],turnItems:[],
+    runtimeRequests:[{id:"q",status:"resolved"}]};
+  const state=id=>latestWork(projection,null,{activeRunId:"last",pendingRuntimeRequest:{id,kind:"command"}});
+  assert.equal(state("q").action,undefined);
+  assert.equal(state("q2").action.kind,"approval");
+});
+
+test("review orders live child requests by age and keeps only current terminal problems", () => {
+  const main={...agent("parent","waiting",null),waitLabel:"等待子线程"};
+  const child=(id,kind,sec)=>({id,status:"waiting",activityRunStartedAt:now-10000,
+    pendingRuntimeRequest:{kind,createdAt:now-sec*1000},lineage:{parentThreadId:"root",relationshipToParent:"subagent"}});
+  const rows=collectAgents({threadId:"root",records:[],normalized:[],summaries:[
+    child("input","user_input",2),child("approval","command",6),
+    {...child("foreign","command",7),lineage:{parentThreadId:"other",relationshipToParent:"subagent"}}]});
+  rows.push(agent("broken","failed",now-9000),agent("interrupted","interrupted",now-8000),
+    {...agent("old","failed",now-5000),runId:"old"},agent("cancelled","cancelled",now),
+    {...agent("manual","interrupted",now),stopRequested:true},agent("complete","completed",now-500));
+  const state=visibleWork(rows,main,now);
+  assert.deepEqual(state.attention.map(x=>x.key),["local/approval","local/input","interrupted","broken"]);
+  assert.deepEqual(state.active,[main]);
+  assert.equal(state.history[0].key,"complete");
+  assert.deepEqual(visibleWork([],agent("main","interrupted",now),now).attention.map(r=>r.key),["main"]);
+  assert.equal(visibleWork([],agent("main","failed",now),now).stopped,undefined);
+  assert.equal(visibleWork([],agent("main","cancelled",now),now).attention.length,0);
+});
+
+test("a stale approval cannot attach to a new delegation and a resumed child leaves review", () => {
+  const record={id:"assignment",threadId:"root",childThreadId:"child",runId:"last",kind:"subagent",
+    status:"running",title:"任务",startedAt:now-3000};
+  const check=(raw,summary)=>visibleWork(collectAgents({threadId:"root",records:[raw],normalized:[raw],
+    summaries:[{id:"child",activityRunStatus:"running",...summary}]}),agent("parent","running",null),now);
+  assert.deepEqual(check(record,{activityRunStartedAt:now-4000,hasPendingApprovals:true}).attention,[]);
+  assert.equal(check(record,{activityRunStartedAt:now-2900,hasPendingApprovals:true}).attention.length,1);
+  const retry=check({...record,status:"failed",completedAt:now-2000},{activityRunStartedAt:now-500});
+  assert.deepEqual(retry.attention,[]);
+  assert.equal(retry.active.length,2);
+});
+
 test("restart and ordinary startup switch to real work as provider events arrive", () => {
   const old = {...run("old","cancelled",now-720_000),completedAt:now-13_000};
   const resumed = {...run("retry","running",now-12_000),restartContinuationOfRunId:"old",workStartedAt:old.startedAt,userMessageId:"wake"};

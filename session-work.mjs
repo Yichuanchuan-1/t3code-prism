@@ -109,7 +109,26 @@ function operation(item) {
   }
 }
 
-export function selectRunActivity(run, phase, items, shell) {
+// Use the same structured signals for the main thread and each child. A thread
+// waiting on another agent does not require a human response.
+function canRespond(requestId, records) {
+  const record = requestId && records?.find(r => r.id === requestId);
+  return !record || (record.status === "pending" && record.responseCapability?.type !== "not_resumable");
+}
+
+export function pendingAction(shell, started, records) {
+  const request = shell?.pendingRuntimeRequest;
+  if (request?.blocking === false || !canRespond(request?.id,records)) return;
+  const since = instant(request?.createdAt ?? shell?.pendingUserInputAt);
+  if (since != null && started != null && since < started) return;
+  const kind = request?.kind;
+  if (kind === "auth_refresh") return {kind:"auth", since};
+  if (kind === "user_input" || shell?.hasPendingUserInput) return {kind:"input", since};
+  if (shell?.hasPendingApprovals || ["command","file-read","file-change","mcp-elicitation","permission","dynamic_tool_call"].includes(kind))
+    return {kind:"approval", subject:kind, since};
+}
+
+export function selectRunActivity(run, phase, items, shell, requests) {
   const concrete = item => Boolean(operation(item));
   const lastOperation = () => items.findLast(item => item.status === "completed" && concrete(item));
   if (phase === "completed") {
@@ -121,16 +140,23 @@ export function selectRunActivity(run, phase, items, shell) {
   if (phase !== "running" && phase !== "waiting") return {title:stateLabels[phase] || "等待运行状态"};
 
   const sameRun = run.id && (shell?.activeRunId ?? shell?.latestRunId) === run.id;
-  if (sameRun && shell.hasPendingApprovals) return {title:"等待审批"};
-  if (sameRun && shell.hasPendingUserInput) return {title:"等待用户输入"};
-  const request = sameRun && shell.pendingRuntimeRequest;
-  if (request && request.blocking !== false) {
-    const title = request.kind === "user_input" ? "等待用户输入" : request.kind === "auth_refresh" ? "等待账号验证" : "等待处理运行请求";
-    return {title};
+  const action = sameRun && pendingAction(shell, instant(run.requestedAt), requests);
+  if (action) {
+    const title = {approval:"等待审批", input:"等待用户输入", auth:"等待账号验证"}[action.kind];
+    return {title, action};
   }
-  const openRequest = items.findLast(item => (executing(item) || item.status === "pending") &&
-    !item.toolNonExecutionKind && ["approval_request","user_input_request"].includes(item.type));
-  if (openRequest) return {title:openRequest.type === "approval_request" ? "等待审批" : "等待用户输入", item:openRequest};
+  const request = sameRun && shell.pendingRuntimeRequest;
+  const openRequest = !request && items.findLast(item => {
+    if (!["approval_request","user_input_request"].includes(item.type) ||
+        item.toolNonExecutionKind || item.completedAt != null || item.questionAnswer != null ||
+        (!executing(item) && item.status !== "pending")) return false;
+    return canRespond(item.requestId,requests);
+  });
+  if (openRequest) {
+    const approval = openRequest.type === "approval_request";
+    return {title:approval ? "等待审批" : "等待用户输入", item:openRequest,
+      action:{kind:approval ? "approval" : "input",subject:openRequest.requestKind,since:instant(openRequest.startedAt)}};
+  }
   const tool = items.findLast(item => executing(item) && concrete(item));
   if (tool) return {title:operation(tool), item:tool, concrete:true};
 
